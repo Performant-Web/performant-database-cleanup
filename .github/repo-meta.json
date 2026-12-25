@@ -1,0 +1,12 @@
+{
+	"_note": "The repo's About box, kept in code (factory#317): the description is the plugin's one-liner, identical in README.md, readme.txt and the website's plugin page (website#111). Applied to the repo settings by hand until the repo-meta workflow exists.",
+	"description": "See what is bloating your database, then clean old revisions, drafts, trash and expired transients in small safe batches, with a count first.",
+	"homepage": "https://performantweb.com/plugins/database-cleanup",
+	"topics": [
+		"wordpress",
+		"wordpress-plugin",
+		"database",
+		"cleanup",
+		"performance"
+	]
+}
