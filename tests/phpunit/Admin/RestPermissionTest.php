@@ -9,6 +9,7 @@
 
 namespace Performant\DatabaseCleanup\Tests\Admin;
 
+use Performant\DatabaseCleanup\Count\Ticket;
 use WP_REST_Request;
 use WP_UnitTestCase;
 
@@ -100,5 +101,64 @@ class RestPermissionTest extends WP_UnitTestCase {
 			'subscriber' => array( 'subscriber', 403 ),
 			'editor'     => array( 'editor', 403 ),
 		);
+	}
+
+	/**
+	 * The run, cancel and status routes refuse guests, other roles and a missing nonce; nothing is scheduled.
+	 *
+	 * @dataProvider run_routes
+	 * @param string $method Method.
+	 * @param string $route  Route.
+	 * @param string $role   Role, empty for a guest.
+	 * @param int    $status Expected status.
+	 */
+	public function test_run_routes_are_refused( string $method, string $route, string $role, int $status ) {
+		global $wp_rest_server;
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		Ticket::create( 'auto_drafts', $admin );
+		wp_set_current_user( '' === $role ? 0 : self::factory()->user->create( array( 'role' => $role ) ) );
+		$request = new WP_REST_Request( $method, '/perfdbc/v1/' . $route );
+		$request->set_body_params( array( 'kind' => 'auto_drafts' ) );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( $status, $response->get_status() );
+		$this->assertFalse( wp_next_scheduled( 'perfdbc_job_clean_auto_drafts' ) );
+		$this->assertIsArray( get_transient( 'perfdbc_ticket_auto_drafts' ) );
+	}
+
+	/**
+	 * Core drops the user of a cookie request that carries no nonce (a guest, so 401), and refuses a wrong one with 403.
+	 */
+	public function test_missing_and_bad_nonce_are_refused() {
+		global $wp_rest_auth_cookie;
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$wp_rest_auth_cookie = true;
+		unset( $_REQUEST['_wpnonce'], $_SERVER['HTTP_X_WP_NONCE'] );
+		rest_cookie_check_errors( null );
+		$this->assertSame( 0, get_current_user_id() );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_SERVER['HTTP_X_WP_NONCE'] = 'bad';
+		$error                      = rest_cookie_check_errors( null );
+		unset( $_SERVER['HTTP_X_WP_NONCE'] );
+		$wp_rest_auth_cookie = null;
+
+		$this->assertWPError( $error );
+		$this->assertSame( 'rest_cookie_invalid_nonce', $error->get_error_code() );
+		$this->assertSame( 403, $error->get_error_data()['status'] );
+	}
+
+	public function run_routes(): array {
+		$cases = array();
+		foreach ( array(
+			'run'    => 'POST',
+			'cancel' => 'POST',
+			'status' => 'GET',
+		) as $route => $method ) {
+			$cases[ $route . ' guest' ]      = array( $method, $route, '', 401 );
+			$cases[ $route . ' subscriber' ] = array( $method, $route, 'subscriber', 403 );
+			$cases[ $route . ' editor' ]     = array( $method, $route, 'editor', 403 );
+		}
+		return $cases;
 	}
 }
