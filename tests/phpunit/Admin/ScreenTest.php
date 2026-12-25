@@ -78,7 +78,7 @@ class ScreenTest extends WP_UnitTestCase {
 		$html = $this->render();
 
 		$this->assertSame( 1, preg_match( '/^(.*?)<details>(.*?)<\/details>/s', $html, $m ) );
-		$this->assertSame( 20, substr_count( $m[1], '<td>' . $wpdb->prefix ) / 1 - substr_count( $m[1], 'autoload-none' ) );
+		$this->assertSame( 20, substr_count( $m[1], '<td>' . $wpdb->prefix ) );
 		$all = Tables::read()['items'];
 		$this->assertSame( count( $all ), substr_count( $m[2], '<tr><td>' ) );
 		$names = array();

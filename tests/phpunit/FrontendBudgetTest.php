@@ -31,8 +31,26 @@ class FrontendBudgetTest extends WP_UnitTestCase {
 
 	public function test_boot_runs_no_query() {
 		global $wpdb;
+		$booted = new \ReflectionProperty( Plugin::class, 'booted' );
+		$booted->setAccessible( true );
+		$booted->setValue( null, false );
+
+		// A front-end request: not the admin, not REST. The hooks are re-added under the same keys, so WordPress keeps one copy.
+		set_current_screen( 'front' );
 		$before = $wpdb->num_queries;
 		Plugin::boot();
-		$this->assertSame( $before, $wpdb->num_queries );
+		$after = $wpdb->num_queries;
+
+		$this->assertTrue( $booted->getValue(), 'boot() ran again.' );
+		$this->assertFalse( is_admin() );
+		$this->assertFalse( defined( 'REST_REQUEST' ) );
+		$this->assertSame( $before, $after, 'Plugin::boot() ran a query on the front end.' );
+	}
+
+	public function tear_down() {
+		$booted = new \ReflectionProperty( Plugin::class, 'booted' );
+		$booted->setAccessible( true );
+		$booted->setValue( null, true );
+		parent::tear_down();
 	}
 }

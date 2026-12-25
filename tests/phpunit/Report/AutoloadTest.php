@@ -22,6 +22,7 @@ class AutoloadTest extends WP_UnitTestCase {
 
 	public function tear_down(): void {
 		Autoload::reset();
+		wp_cache_delete( 'plugins', 'plugins' );
 		parent::tear_down();
 	}
 
