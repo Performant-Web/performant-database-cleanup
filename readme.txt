@@ -24,6 +24,7 @@ Options marked to load on every request are read from the database on every page
 = 0.1.0 =
 * In development.
 * Groundwork for the clean-up counts: old revisions (keeping the newest 5 of each post), auto-drafts older than 7 days and posts in the trash longer than WordPress's own limit are counted in capped queries that read only. Nothing is deleted yet.
+* Groundwork for three more counts: expired transients (with their timeout rows; on a single site also expired site transients), spam comments, and comments in the trash longer than WordPress's own limit. WooCommerce order notes are never counted. With a persistent object cache and nothing in the database, the count says so. Nothing is deleted yet.
 * New screen under Tools → Database Cleanup with the Tables and Autoload sections, and a read-only REST report for administrators.
 * Deactivating stops the plugin's scheduled work and keeps its settings; deleting the plugin removes everything it stored (options, transients, scheduled events) on every site, unless that site chose to keep the data.
 * The autoload report: the total WordPress loads on every request, its 20 largest options with a guess at the plugin that owns each, and a green or amber level against WordPress's own Site Health limit.
