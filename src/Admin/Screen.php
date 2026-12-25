@@ -7,6 +7,7 @@
 
 namespace Performant\DatabaseCleanup\Admin;
 
+use Performant\DatabaseCleanup\Core\Status;
 use Performant\DatabaseCleanup\Count\Ticket;
 use Performant\DatabaseCleanup\Kinds\Revisions;
 use Performant\DatabaseCleanup\Report\Autoload;
@@ -61,6 +62,7 @@ final class Screen {
 	 */
 	public static function render(): void {
 		echo '<div class="wrap"><h1>' . esc_html__( 'Database Cleanup', 'performant-database-cleanup' ) . '</h1>';
+		Status::render();
 		echo '<p>' . esc_html__( 'Looking at this screen changes nothing.', 'performant-database-cleanup' ) . '</p>';
 		self::render_tables( Tables::read() );
 		self::render_autoload( Autoload::read() );
