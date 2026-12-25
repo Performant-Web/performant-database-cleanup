@@ -115,6 +115,39 @@ class ScreenTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_budget_with_a_running_job_and_a_full_log() {
+		global $wpdb;
+		\Performant\DatabaseCleanup\Core\Jobs::start( 'clean_auto_drafts' );
+		for ( $i = 0; $i < 20; $i++ ) {
+			\Performant\DatabaseCleanup\Core\Events::record(
+				'run',
+				array(
+					'kind'    => 'auto_drafts',
+					'removed' => $i,
+					'result'  => 'done',
+				)
+			);
+		}
+		wp_cache_flush();
+		$seen = array();
+		$spy  = static function ( $query ) use ( &$seen ) {
+			$seen[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $spy );
+		$before = $wpdb->num_queries;
+		$this->render();
+		$used = $wpdb->num_queries - $before;
+		remove_filter( 'query', $spy );
+		\Performant\DatabaseCleanup\Core\Jobs::unschedule_all();
+
+		$this->assertLessThanOrEqual( 8, $used );
+		foreach ( $seen as $query ) {
+			$this->assertStringNotContainsString( 'COUNT(', $query );
+			$this->assertDoesNotMatchRegularExpression( '/^\s*(INSERT|UPDATE|DELETE)\b/i', $query );
+		}
+	}
+
 	public function test_submenu_requires_manage_options() {
 		global $submenu;
 		set_current_screen( 'dashboard' );

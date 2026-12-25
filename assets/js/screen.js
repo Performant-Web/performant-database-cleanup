@@ -70,6 +70,9 @@
 			} );
 		}
 		wp.a11y.speak( text );
+		if ( data.number > 0 ) {
+			addDelete( row, data );
+		}
 	}
 
 	function showOrphans( table, data ) {
@@ -98,6 +101,7 @@
 		const label = button.textContent;
 		const holder = row.querySelector( '.perfdbc-result' );
 		clearExtras( row );
+		removeDelete( row );
 		button.disabled = true;
 		button.textContent = __( 'Counting…', 'performant-database-cleanup' );
 		apiFetch( {
@@ -131,6 +135,268 @@
 			} );
 	}
 
+	function removeDelete( row ) {
+		const old = row.querySelector( '.perfdbc-delete' );
+		if ( old ) {
+			old.remove();
+		}
+	}
+
+	function addDelete( row, data ) {
+		const button = document.createElement( 'button' );
+		button.type = 'button';
+		button.className = 'button button-primary perfdbc-delete';
+		button.dataset.kind = row.dataset.kind;
+		button.textContent = sprintf(
+			/* translators: %s: number of items, such as 100,000. */
+			__( 'Delete %s items', 'performant-database-cleanup' ),
+			data.number.toLocaleString()
+		);
+		row.lastElementChild.appendChild( button );
+	}
+
+	function errorNotice( row, message ) {
+		const notice = document.createElement( 'div' );
+		notice.className = 'notice notice-error inline perfdbc-extra';
+		notice.setAttribute( 'role', 'alert' );
+		const p = document.createElement( 'p' );
+		p.textContent = message;
+		notice.appendChild( p );
+		row.querySelector( '.perfdbc-result' ).appendChild( notice );
+	}
+
+	function progressText( done, total ) {
+		return sprintf(
+			/* translators: 1: rows removed so far, 2: rows to remove. */
+			__( 'Removing… %1$s of %2$s', 'performant-database-cleanup' ),
+			done.toLocaleString(),
+			total.toLocaleString()
+		);
+	}
+
+	function showProgress( row, run ) {
+		const holder = row.querySelector( '.perfdbc-result' );
+		let box = holder.querySelector( '.perfdbc-run' );
+		if ( ! box ) {
+			removeDelete( row );
+			box = document.createElement( 'div' );
+			box.className = 'perfdbc-run';
+			box.innerHTML = '<span></span> <progress></progress>';
+			holder.textContent = '';
+			holder.appendChild( box );
+		}
+		const text = progressText( run.done, run.total );
+		box.querySelector( 'span' ).textContent = text;
+		const bar = box.querySelector( 'progress' );
+		bar.max = run.total;
+		bar.value = run.done;
+		bar.setAttribute( 'aria-label', text );
+		let cancel = row.querySelector( '.perfdbc-cancel' );
+		if ( ! cancel ) {
+			cancel = document.createElement( 'button' );
+			cancel.type = 'button';
+			cancel.className = 'button perfdbc-cancel';
+			cancel.dataset.kind = row.dataset.kind;
+			cancel.textContent = __( 'Cancel', 'performant-database-cleanup' );
+			row.lastElementChild.appendChild( cancel );
+		}
+		cancel.hidden = false;
+		if ( run.stopping ) {
+			cancel.disabled = true;
+			cancel.textContent = __(
+				'Stopping after this batch…',
+				'performant-database-cleanup'
+			);
+		}
+	}
+
+	function showResult( row, entry, run ) {
+		const cancel = row.querySelector( '.perfdbc-cancel' );
+		if ( cancel ) {
+			cancel.remove();
+		}
+		const holder = row.querySelector( '.perfdbc-result' );
+		holder.textContent = __(
+			'Not counted yet',
+			'performant-database-cleanup'
+		);
+		if ( ! entry ) {
+			return;
+		}
+		const n = entry.removed.toLocaleString();
+		let text;
+		if ( 'done' === entry.result ) {
+			text = sprintf(
+				/* translators: %s: number of items. */
+				__( 'Removed %s items.', 'performant-database-cleanup' ),
+				n
+			);
+		} else if ( 'cancelled' === entry.result ) {
+			text = sprintf(
+				/* translators: %s: number of items. */
+				__(
+					'Cancelled. Removed %s items.',
+					'performant-database-cleanup'
+				),
+				n
+			);
+		} else {
+			text = sprintf(
+				/* translators: %s: number of items. */
+				__(
+					'Stopped. Removed %s items.',
+					'performant-database-cleanup'
+				),
+				n
+			);
+			if ( run && run.last_error ) {
+				text += ' ' + run.last_error;
+			}
+		}
+		if ( entry.removed >= 100000 ) {
+			text +=
+				' ' +
+				__(
+					'There may be more. Count again to continue.',
+					'performant-database-cleanup'
+				);
+		}
+		if ( 'failed' === entry.result ) {
+			errorNotice( row, text );
+		} else {
+			holder.appendChild( document.createElement( 'br' ) );
+			holder.appendChild( document.createTextNode( text ) );
+		}
+		wp.a11y.speak( text );
+	}
+
+	function endings() {
+		return {
+			done: __( 'Done', 'performant-database-cleanup' ),
+			cancelled: __( 'Cancelled', 'performant-database-cleanup' ),
+			failed: __( 'Failed', 'performant-database-cleanup' ),
+		};
+	}
+
+	function refreshLog( table, log ) {
+		const body = document.querySelector( '#perfdbc-log tbody' );
+		if ( ! body ) {
+			return;
+		}
+		const words = endings();
+		body.textContent = '';
+		log.forEach( ( line ) => {
+			const label = table.querySelector(
+				'tr[data-kind="' + line.kind + '"] strong'
+			);
+			const cells = [
+				new Date( line.time ).toLocaleString(),
+				label ? label.textContent : line.kind,
+				line.removed.toLocaleString(),
+				words[ line.result ] || words.failed,
+			];
+			const tr = body.insertRow();
+			cells.forEach( ( text ) => {
+				tr.insertCell().textContent = text;
+			} );
+		} );
+		document.getElementById( 'perfdbc-log' ).hidden = ! log.length;
+		document.getElementById( 'perfdbc-log-empty' ).hidden = !! log.length;
+	}
+
+	const watching = new Set();
+	let timer = null;
+
+	function onStatus( table, status ) {
+		let running = false;
+		table.querySelectorAll( 'tr[data-kind]' ).forEach( ( row ) => {
+			const key = row.dataset.kind;
+			const run = status.runs[ key ];
+			if ( ! run ) {
+				return;
+			}
+			if ( run.running ) {
+				running = true;
+				watching.add( key );
+				showProgress( row, run );
+			} else if ( watching.has( key ) ) {
+				watching.delete( key );
+				const entry = status.log.find( ( l ) => l.kind === key );
+				showResult( row, entry, run );
+				refreshLog( table, status.log );
+			}
+		} );
+		return running;
+	}
+
+	function poll( table ) {
+		clearTimeout( timer );
+		timer = null;
+		if ( 'hidden' === document.visibilityState ) {
+			return;
+		}
+		apiFetch( { path: '/perfdbc/v1/status' } )
+			.then( ( status ) => onStatus( table, status ) )
+			.catch( () => true )
+			.then( ( running ) => {
+				if ( running ) {
+					timer = setTimeout( () => poll( table ), 3000 );
+				}
+			} );
+	}
+
+	function onDelete( table, button ) {
+		const row = button.closest( 'tr' );
+		button.disabled = true;
+		apiFetch( {
+			path: '/perfdbc/v1/run',
+			method: 'POST',
+			data: { kind: button.dataset.kind },
+		} )
+			.then( () => {
+				watching.add( button.dataset.kind );
+				poll( table );
+			} )
+			.catch( ( error ) => {
+				clearExtras( row );
+				if ( error && 'perfdbc_count_first' === error.code ) {
+					button.remove();
+					errorNotice(
+						row,
+						__( 'Count first', 'performant-database-cleanup' )
+					);
+					return;
+				}
+				button.disabled = false;
+				errorNotice(
+					row,
+					error && error.message
+						? error.message
+						: __(
+								'The clean-up failed.',
+								'performant-database-cleanup'
+							)
+				);
+				if ( error && 'perfdbc_already_running' === error.code ) {
+					watching.add( button.dataset.kind );
+					poll( table );
+				}
+			} );
+	}
+
+	function onCancel( table, button ) {
+		button.disabled = true;
+		button.textContent = __(
+			'Stopping after this batch…',
+			'performant-database-cleanup'
+		);
+		apiFetch( {
+			path: '/perfdbc/v1/cancel',
+			method: 'POST',
+			data: { kind: button.dataset.kind },
+		} ).catch( () => poll( table ) );
+	}
+
 	document.addEventListener( 'DOMContentLoaded', () => {
 		const table = document.getElementById( 'perfdbc-cleanup' );
 		if ( ! table ) {
@@ -144,6 +410,26 @@
 			if ( button ) {
 				onCount( table, button );
 			}
+			const del = event.target.closest( '.perfdbc-delete' );
+			if ( del ) {
+				onDelete( table, del );
+			}
+			const cancel = event.target.closest( '.perfdbc-cancel' );
+			if ( cancel ) {
+				onCancel( table, cancel );
+			}
 		} );
+		document.addEventListener( 'visibilitychange', () => {
+			if ( 'visible' === document.visibilityState && watching.size ) {
+				poll( table );
+			}
+		} );
+		const boxes = table.querySelectorAll( '.perfdbc-run' );
+		if ( boxes.length ) {
+			boxes.forEach( ( box ) =>
+				watching.add( box.closest( 'tr' ).dataset.kind )
+			);
+			poll( table );
+		}
 	} );
 } )();

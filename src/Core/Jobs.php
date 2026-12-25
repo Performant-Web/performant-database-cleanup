@@ -164,6 +164,15 @@ final class Jobs {
 	}
 
 	/**
+	 * Every job's stored state with no scheduler or lock lookups: one option read. For rendering.
+	 *
+	 * @return array<string, array<string, mixed>>
+	 */
+	public static function stored(): array {
+		return self::all();
+	}
+
+	/**
 	 * Remove every pending step of ours from both runners.
 	 */
 	public static function unschedule_all(): void {

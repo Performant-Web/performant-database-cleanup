@@ -175,6 +175,7 @@ What v0.1 does, all of it free.
 | 12 | `Run\Cleaner` | The batch callback for the job runner: takes ids from a kind, deletes through WordPress functions, stops at the ticket's number | 4, 11, C5 |
 | 13 | `Run\Reminder` | The first-run backup reminder and its stored flag | none |
 | 14 | `Admin\Screen` | The one screen: status header, report, counts, buttons, log, copy diagnostics | 1, 2, 3, 11, 12 |
+| 14a | `Admin\Runs` | The clean-up rows' Delete, progress and Cancel, and the Log section | 11, 12, C5, C6 |
 | 15 | `Admin\Rest` | Routes below | 1, 2, 3, 11, 12 |
 | 16 | `Lifecycle` | Requirement check, activation, uninstall | C12 |
 

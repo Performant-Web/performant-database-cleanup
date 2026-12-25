@@ -15,6 +15,8 @@ Performant Database Cleanup adds a screen under Tools → Database Cleanup. It s
 
 You can count old revisions, auto-drafts, trashed posts, expired transients, spam comments and trashed comments before anything is cleaned. A count shows the number, the size of the text in those rows and a few examples, and deletes nothing. Orphaned post, comment and term meta can be counted too; this version only counts them.
 
+After a count you can delete that number of items. The clean-up runs in batches with a progress bar and a Cancel button, and a Log section lists what was removed (counts only).
+
 == Frequently Asked Questions ==
 
 = Why does the screen turn amber for autoload? =
@@ -25,6 +27,7 @@ Options marked to load on every request are read from the database on every page
 
 = 0.1.0 =
 * In development.
+* The Clean up section now has a Delete button after a count, with progress, Cancel, the result of each run and a Log section of what was removed (counts only).
 * New Clean up section with a Count button for each kind, examples, the two revision settings and counts of orphaned data. Counting deletes nothing.
 * Groundwork for the clean-up counts: old revisions (keeping the newest 5 of each post), auto-drafts older than 7 days and posts in the trash longer than WordPress's own limit are counted in capped queries that read only. Nothing is deleted yet.
 * Groundwork for three more counts: expired transients (with their timeout rows; on a single site also expired site transients), spam comments, and comments in the trash longer than WordPress's own limit. WooCommerce order notes are never counted. With a persistent object cache and nothing in the database, the count says so. Nothing is deleted yet.
