@@ -78,6 +78,30 @@ class ListIsClosedTest extends WP_UnitTestCase {
 		$this->assertSame( $main_before, $this->main_site_rows() );
 	}
 
+	public function test_woocommerce_orders_products_and_notes_stay() {
+		$this->skip_without_woocommerce();
+		global $wpdb;
+
+		$this->build_fixture();
+		$this->build_woocommerce_fixture();
+		$now    = time();
+		$stay   = $this->snapshot_must_stay();
+		$counts = $this->count_all_kinds( $now );
+
+		// The WooCommerce rows must be in the fixture, or the checks below prove nothing about them.
+		$this->assertSame( 3, $stay['post:product'] );
+		$this->assertSame( 1, $stay['post:product_variation'] );
+		$this->assertSame( 2, $stay['comment:order_note'] );
+		$this->assertGreaterThan( 0, $stay['post:shop_order'] );
+		// The trashed order matches nothing: shop_order is excluded from the trashed-posts kind.
+		$this->assertSame( $this->expected_matches, $counts, 'WooCommerce rows match no kind.' );
+
+		$this->run_all_kinds( $now );
+
+		$this->assertSame( $stay, $this->snapshot_must_stay(), 'WooCommerce rows changed.' );
+		$this->assertSame( array_fill_keys( array_keys( $counts ), 0 ), $this->count_all_kinds( $now ) );
+	}
+
 	/**
 	 * Row counts of the main site's tables.
 	 *
