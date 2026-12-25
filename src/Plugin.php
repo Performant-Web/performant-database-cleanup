@@ -9,6 +9,7 @@ namespace Performant\DatabaseCleanup;
 
 use Performant\DatabaseCleanup\Admin\Rest;
 use Performant\DatabaseCleanup\Admin\Screen;
+use Performant\DatabaseCleanup\Run\Cleaner;
 
 /**
  * Wires the components together on plugins_loaded. Components are added as they're built (SPEC §9, ROADMAP).
@@ -33,6 +34,7 @@ final class Plugin {
 
 		Screen::hook();
 		Rest::hook();
+		Cleaner::hook();
 
 		/**
 		 * Fires once the plugin has booted.

@@ -25,6 +25,11 @@ class Ticket {
 	const TTL           = 900;
 
 	/**
+	 * The six kind keys, so the Cleaner can register its jobs without building the kinds (no query on a page view).
+	 */
+	const KEYS = array( 'revisions', 'auto_drafts', 'trashed_posts', 'expired_transients', 'spam_comments', 'trashed_comments' );
+
+	/**
 	 * The six kinds in F3 order. `perfdbc_kinds` can remove kinds; anything added or replaced is dropped.
 	 *
 	 * @return array<string, Kind>
