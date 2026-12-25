@@ -163,6 +163,7 @@ What v0.1 does, all of it free.
 | 2 | `Report\Autoload` | Autoload total and the 20 largest options; the owner guess; the amber threshold | none |
 | 3 | `Report\Orphans` | Capped counts of orphaned post, comment and term meta (show only) | none |
 | 4 | `Kinds\Kind` | The interface of one clean-up kind: criteria, capped count, examples, one batch of ids | none |
+| 4a | `Kinds\Posts` | The capped count, examples and ids queries the post kinds (5–7) share, on a kind's prepared criteria | none |
 | 5 | `Kinds\Revisions` | Kind (a) | 4 |
 | 6 | `Kinds\AutoDrafts` | Kind (b) | 4 |
 | 7 | `Kinds\TrashedPosts` | Kind (c) | 4 |
