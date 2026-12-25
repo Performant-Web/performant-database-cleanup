@@ -65,6 +65,7 @@ final class Screen {
 		self::render_tables( Tables::read() );
 		self::render_autoload( Autoload::read() );
 		self::render_cleanup();
+		Runs::render_log();
 		echo '</div>';
 	}
 
@@ -173,16 +174,17 @@ final class Screen {
 
 		echo '<h2>' . esc_html__( 'Clean up', 'performant-database-cleanup' ) . '</h2>';
 		echo '<p>' . esc_html__( 'Counting deletes nothing. Each count is kept for 15 minutes.', 'performant-database-cleanup' ) . '</p>';
+		$jobs = Runs::jobs();
 		echo '<noscript><p>' . esc_html__( 'Counting needs JavaScript.', 'performant-database-cleanup' ) . '</p></noscript>';
 		echo '<table class="widefat striped" id="perfdbc-cleanup"><tbody>';
 		foreach ( Ticket::kinds() as $key => $kind ) {
 			echo '<tr data-kind="' . esc_attr( $key ) . '"><td><strong>' . esc_html( $kind->label() ) . '</strong><br>' . esc_html( $kind->describe() ) . '</td>';
-			echo '<td class="perfdbc-result">' . self::last_count( $counts[ $key ] ?? null, 'items' ) . '</td><td>'; // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped in last_count().
+			echo '<td class="perfdbc-result">' . self::last_count( $counts[ $key ] ?? null, 'items' ) . Runs::progress( $key, $jobs ) . '</td><td>'; // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped in last_count() and Runs.
 			if ( 'revisions' === $key ) {
 				self::revision_inputs();
 			}
 			self::count_button( $key, __( 'Count', 'performant-database-cleanup' ) );
-			echo '</td></tr>';
+			echo Runs::cancel_button( $key, $jobs ) . '</td></tr>'; // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped in Runs.
 		}
 		$orphans = $counts['orphans'] ?? null;
 		$names   = array(
