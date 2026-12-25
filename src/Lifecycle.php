@@ -7,6 +7,8 @@
 
 namespace Performant\DatabaseCleanup;
 
+use Performant\DatabaseCleanup\Core\Jobs;
+
 /**
  * Deactivation stops our background work and keeps every row; uninstall removes every row and event of ours,
  * per site, unless that site's owner chose to keep the data. Only names starting with `perfdbc_` are touched.
@@ -52,6 +54,8 @@ final class Lifecycle {
 	 * Unschedule every WP-Cron hook of ours on the current site, and our Action Scheduler group.
 	 */
 	public static function stop_work(): void {
+		Jobs::request_stop_all();
+		Jobs::unschedule_all();
 		foreach ( self::our_cron_hooks() as $hook ) {
 			wp_unschedule_hook( $hook );
 		}
