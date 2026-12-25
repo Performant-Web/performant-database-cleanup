@@ -23,9 +23,14 @@ After a count you can delete that number of items. The clean-up runs in batches 
 
 Options marked to load on every request are read from the database on every page. The screen turns amber when their total is above 800,000 bytes (about 781 KB), the figure WordPress's own Site Health autoload test uses (a site can change it with the `site_status_autoloaded_options_size_limit` filter).
 
+= How do I get help? =
+
+Open Tools → Database Cleanup, copy the diagnostics block at the bottom, and paste it in the support forum.
+
 == Changelog ==
 
 = 0.1.0 =
+* New Copy diagnostics block at the bottom of the screen and in Site Health → Info: versions, settings, counts and the last log lines, with no content of your site. Nothing is sent anywhere.
 * In development.
 * The Clean up section now has a Delete button after a count, with progress, Cancel, the result of each run and a Log section of what was removed (counts only).
 * New Clean up section with a Count button for each kind, examples, the two revision settings and counts of orphaned data. Counting deletes nothing.

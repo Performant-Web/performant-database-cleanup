@@ -9,6 +9,7 @@ namespace Performant\DatabaseCleanup;
 
 use Performant\DatabaseCleanup\Admin\Rest;
 use Performant\DatabaseCleanup\Admin\Screen;
+use Performant\DatabaseCleanup\Core\Diagnostics;
 use Performant\DatabaseCleanup\Run\Cleaner;
 
 /**
@@ -35,6 +36,7 @@ final class Plugin {
 		Screen::hook();
 		Rest::hook();
 		Cleaner::hook();
+		Diagnostics::hook();
 
 		/**
 		 * Fires once the plugin has booted.

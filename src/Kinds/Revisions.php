@@ -46,6 +46,20 @@ class Revisions implements Kind {
 	}
 
 	/**
+	 * Age in days a revision must pass.
+	 */
+	public function days(): int {
+		return $this->days;
+	}
+
+	/**
+	 * Newest revisions kept per post.
+	 */
+	public function keep(): int {
+		return $this->keep;
+	}
+
+	/**
 	 * The kind with N and M from perfdbc_settings.
 	 *
 	 * @return self

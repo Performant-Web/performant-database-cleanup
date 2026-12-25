@@ -432,4 +432,18 @@
 			poll( table );
 		}
 	} );
+	const copy = document.getElementById( 'perfdbc-copy' );
+	const box = document.getElementById( 'perfdbc-diagnostics' );
+	if ( copy && box && navigator.clipboard ) {
+		copy.hidden = false;
+		copy.addEventListener( 'click', () => {
+			navigator.clipboard
+				.writeText( box.value )
+				.then( () =>
+					wp.a11y.speak(
+						__( 'Copied.', 'performant-database-cleanup' )
+					)
+				);
+		} );
+	}
 } )();

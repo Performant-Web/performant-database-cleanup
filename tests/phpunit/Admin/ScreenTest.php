@@ -102,6 +102,14 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertGreaterThan( strpos( $html, '</h1>' ), strpos( $html, 'perfdbc-status' ) );
 	}
 
+	public function test_diagnostics_textarea_is_last_section() {
+		$html = $this->render();
+		$this->assertStringContainsString( '<h2>Copy diagnostics</h2>', $html );
+		$this->assertStringContainsString( '<textarea', $html );
+		$this->assertStringContainsString( 'readonly', $html );
+		$this->assertGreaterThan( strpos( $html, '<h2>Log</h2>' ), strpos( $html, '<h2>Copy diagnostics</h2>' ) );
+	}
+
 	public function test_query_budget_and_no_writes() {
 		global $wpdb;
 		$seen = array();
@@ -115,7 +123,7 @@ class ScreenTest extends WP_UnitTestCase {
 		$used = $wpdb->num_queries - $before;
 		remove_filter( 'query', $spy );
 
-		$this->assertLessThanOrEqual( 8, $used );
+		$this->assertLessThanOrEqual( 8, $used, implode( "\n", $seen ) );
 		foreach ( $seen as $query ) {
 			$this->assertDoesNotMatchRegularExpression( '/^\s*(INSERT|UPDATE|DELETE)\b/i', $query );
 		}
@@ -147,7 +155,7 @@ class ScreenTest extends WP_UnitTestCase {
 		remove_filter( 'query', $spy );
 		\Performant\DatabaseCleanup\Core\Jobs::unschedule_all();
 
-		$this->assertLessThanOrEqual( 8, $used );
+		$this->assertLessThanOrEqual( 8, $used, implode( "\n", $seen ) );
 		foreach ( $seen as $query ) {
 			$this->assertStringNotContainsString( 'COUNT(', $query );
 			$this->assertDoesNotMatchRegularExpression( '/^\s*(INSERT|UPDATE|DELETE)\b/i', $query );
