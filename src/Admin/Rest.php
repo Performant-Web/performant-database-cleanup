@@ -7,11 +7,14 @@
 
 namespace Performant\DatabaseCleanup\Admin;
 
+use Performant\DatabaseCleanup\Core\Events;
+use Performant\DatabaseCleanup\Core\Jobs;
 use Performant\DatabaseCleanup\Count\Ticket;
 use Performant\DatabaseCleanup\Kinds\Revisions;
 use Performant\DatabaseCleanup\Report\Autoload;
 use Performant\DatabaseCleanup\Report\Orphans;
 use Performant\DatabaseCleanup\Report\Tables;
+use Performant\DatabaseCleanup\Run\Cleaner;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -53,7 +56,7 @@ final class Rest {
 					'kind'           => array(
 						'type'     => 'string',
 						'required' => true,
-						'enum'     => array( 'revisions', 'auto_drafts', 'trashed_posts', 'expired_transients', 'spam_comments', 'trashed_comments', 'orphans' ),
+						'enum'     => array_merge( Ticket::KEYS, array( 'orphans' ) ),
 					),
 					'revisions_days' => array(
 						'type'    => 'integer',
@@ -68,6 +71,133 @@ final class Rest {
 				),
 			)
 		);
+		foreach ( array( 'run', 'cancel' ) as $route ) {
+			register_rest_route(
+				self::NAMESPACE,
+				'/' . $route,
+				array(
+					'methods'             => 'POST',
+					'callback'            => array( self::class, $route ),
+					'permission_callback' => array( self::class, 'can_manage' ),
+					'args'                => array(
+						'kind' => array(
+							'type'     => 'string',
+							'required' => true,
+							'enum'     => Ticket::KEYS,
+						),
+					),
+				)
+			);
+		}
+		register_rest_route(
+			self::NAMESPACE,
+			'/status',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( self::class, 'status' ),
+				'permission_callback' => array( self::class, 'can_manage' ),
+			)
+		);
+	}
+
+	/**
+	 * Start a run from a valid count ticket.
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|\WP_Error
+	 */
+	public static function run( WP_REST_Request $request ) {
+		$key = (string) $request['kind'];
+		if ( null === Ticket::kind( $key ) ) {
+			return new \WP_Error( 'perfdbc_unknown_kind', 'Unknown kind.', array( 'status' => 400 ) );
+		}
+		$ticket = Ticket::check( $key, get_current_user_id() );
+		if ( is_wp_error( $ticket ) ) {
+			return $ticket;
+		}
+		if ( self::is_running( $key ) || ! Cleaner::start( $ticket ) ) {
+			return new \WP_Error( 'perfdbc_already_running', 'A clean-up of this kind is already running.', array( 'status' => 409 ) );
+		}
+		return new WP_REST_Response(
+			array(
+				'kind'   => $key,
+				'number' => (int) $ticket['number'],
+				'capped' => ! empty( $ticket['capped'] ),
+			),
+			202
+		);
+	}
+
+	/**
+	 * Ask a running clean-up to stop after its current batch.
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|\WP_Error
+	 */
+	public static function cancel( WP_REST_Request $request ) {
+		$key = (string) $request['kind'];
+		if ( ! self::is_running( $key ) ) {
+			return new \WP_Error( 'perfdbc_not_running', 'Nothing is running for this kind.', array( 'status' => 409 ) );
+		}
+		Jobs::request_stop( 'clean_' . $key );
+		return new WP_REST_Response(
+			array(
+				'kind'     => $key,
+				'stopping' => true,
+			)
+		);
+	}
+
+	/**
+	 * Progress of each kind and the newest run log lines. Counts only.
+	 */
+	public static function status(): WP_REST_Response {
+		$runs = array();
+		foreach ( array_keys( Ticket::kinds() ) as $key ) {
+			$job          = 'clean_' . $key;
+			$state        = Jobs::status( $job );
+			$progress     = is_array( $state['progress'] ) ? $state['progress'] : array();
+			$error        = $state['last_error'];
+			$runs[ $key ] = array(
+				'running'    => (bool) $state['running'],
+				'done'       => (int) ( $progress['done'] ?? 0 ),
+				'total'      => (int) ( $progress['total'] ?? 0 ),
+				'stopping'   => Jobs::stop_requested( $job ),
+				'last_error' => is_array( $error ) ? (string) ( $error['text'] ?? '' ) : null,
+			);
+		}
+
+		$log = array();
+		foreach ( Events::recent( 100 ) as $entry ) {
+			if ( 'run' !== $entry['type'] ) {
+				continue;
+			}
+			$data  = (array) $entry['data'];
+			$log[] = array(
+				'time'    => gmdate( 'c', (int) $entry['time'] ),
+				'kind'    => (string) ( $data['kind'] ?? '' ),
+				'removed' => (int) ( $data['removed'] ?? 0 ),
+				'result'  => 'failure' === $entry['kind'] ? 'failed' : (string) ( $data['result'] ?? '' ),
+			);
+			if ( count( $log ) >= 20 ) {
+				break;
+			}
+		}
+		return new WP_REST_Response(
+			array(
+				'runs' => $runs,
+				'log'  => $log,
+			)
+		);
+	}
+
+	/**
+	 * Whether a clean-up of this kind is pending or running.
+	 *
+	 * @param string $key Kind key.
+	 */
+	private static function is_running( string $key ): bool {
+		return (bool) Jobs::status( 'clean_' . $key )['running'];
 	}
 
 	/**
