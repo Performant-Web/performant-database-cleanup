@@ -193,11 +193,11 @@ No custom table of our own beyond what C5 and C6 use. The ticket holds the id of
 
 | Method and path | Does |
 | --- | --- |
-| `GET perfdc/v1/report` | Tables, autoload and last counts (F1, F2) |
-| `POST perfdc/v1/count` | `kind`; runs the capped count and stores the ticket (F3) |
-| `POST perfdc/v1/run` | `kind`; starts the job from a valid ticket (F4) |
-| `POST perfdc/v1/cancel` | Stops the running job (F4) |
-| `GET perfdc/v1/status` | Job progress and the log (F4, F5) |
+| `GET perfdbc/v1/report` | Tables, autoload and last counts (F1, F2) |
+| `POST perfdbc/v1/count` | `kind`; runs the capped count and stores the ticket (F3) |
+| `POST perfdbc/v1/run` | `kind`; starts the job from a valid ticket (F4) |
+| `POST perfdbc/v1/cancel` | Stops the running job (F4) |
+| `GET perfdbc/v1/status` | Job progress and the log (F4, F5) |
 
 For developers: filters `perfdbc_batch_size` (can only lower it, never above 500), `perfdbc_kinds` (can only remove kinds; adding a kind is refused, Must never 1).
 
