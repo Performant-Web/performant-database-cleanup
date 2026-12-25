@@ -42,6 +42,8 @@ class ScreenTest extends WP_UnitTestCase {
 		}
 		Tables::forget();
 		Autoload::reset();
+		wp_dequeue_script( 'perfdbc-screen' );
+		wp_deregister_script( 'perfdbc-screen' );
 		parent::tear_down();
 	}
 
@@ -126,5 +128,61 @@ class ScreenTest extends WP_UnitTestCase {
 		}
 		$this->assertNotNull( $found );
 		$this->assertSame( 'manage_options', $found[1] );
+	}
+
+	public function test_uncounted_kinds_say_so() {
+		$html = $this->render();
+		$this->assertStringContainsString( '<h2>Clean up</h2>', $html );
+		$this->assertSame( 9, substr_count( $html, 'Not counted yet' ) );
+		$this->assertStringNotContainsString( 'Delete', $html );
+	}
+
+	public function test_capped_count_reads_or_more() {
+		update_option(
+			'perfdbc_counts',
+			array(
+				'trashed_posts' => array(
+					'number' => 100000,
+					'bytes'  => 0,
+					'capped' => true,
+					'at'     => time(),
+				),
+			)
+		);
+		$this->assertStringContainsString( '100,000 or more', $this->render() );
+	}
+
+	public function test_revision_inputs_show_stored_settings() {
+		update_option(
+			'perfdbc_settings',
+			array(
+				'revisions_days' => 12,
+				'revisions_keep' => 3,
+			)
+		);
+		$html = $this->render();
+		$this->assertMatchesRegularExpression( '/name="revisions_days"[^>]*value="12"/', $html );
+		$this->assertMatchesRegularExpression( '/name="revisions_keep"[^>]*value="3"/', $html );
+	}
+
+	public function test_opening_runs_no_count_query() {
+		$seen = array();
+		$spy  = static function ( $query ) use ( &$seen ) {
+			$seen[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $spy );
+		$this->render();
+		remove_filter( 'query', $spy );
+		foreach ( $seen as $query ) {
+			$this->assertStringNotContainsString( 'COUNT(', $query );
+		}
+	}
+
+	public function test_script_enqueued_on_our_page_only() {
+		Screen::enqueue( 'index.php' );
+		$this->assertFalse( wp_script_is( 'perfdbc-screen', 'enqueued' ) );
+		Screen::enqueue( 'tools_page_performant-database-cleanup' );
+		$this->assertTrue( wp_script_is( 'perfdbc-screen', 'enqueued' ) );
 	}
 }
