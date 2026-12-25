@@ -1,6 +1,6 @@
 <?php
 /**
- * The capped queries the post kinds share (SPEC §9 component 4a, §10).
+ * The capped queries the post kinds share, and the count result every kind returns (SPEC §9 component 4a, §10).
  *
  * @package Performant\DatabaseCleanup
  */
@@ -39,6 +39,19 @@ class Posts {
 			),
 			ARRAY_A
 		);
+		return self::result( $row );
+	}
+
+	/**
+	 * A count query's row as the kind's count; zero rows hold zero bytes.
+	 *
+	 * @param mixed $row The row with `number` and `bytes`, as an array.
+	 * @return array{ number: int, bytes: int|null }
+	 * @throws RuntimeException When the query failed.
+	 */
+	public static function result( $row ): array {
+		global $wpdb;
+
 		if ( '' !== $wpdb->last_error || ! is_array( $row ) ) {
 			throw new RuntimeException( esc_html( '' !== $wpdb->last_error ? $wpdb->last_error : 'The count query returned nothing.' ) );
 		}
