@@ -39,15 +39,21 @@ class OtherPluginsUntouchedTest extends WP_UnitTestCase {
 		return $sql;
 	}
 
+	/**
+	 * True when a frame on the stack is in another plugin's folder. Real paths, so a symlinked or mounted checkout is ours.
+	 */
 	private function called_from_other_plugin(): bool {
-		$ours   = trailingslashit( dirname( __DIR__, 2 ) );
-		$others = defined( 'WP_PLUGIN_DIR' ) ? trailingslashit( WP_PLUGIN_DIR ) : null;
-		if ( null === $others ) {
+		$ours   = $this->real_dir( dirname( __DIR__, 2 ) );
+		$others = $this->real_dir( defined( 'WP_PLUGIN_DIR' ) ? WP_PLUGIN_DIR : '' );
+		if ( null === $ours || null === $others ) {
 			return false;
 		}
 		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace
 		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ) as $frame ) {
-			$file = $frame['file'] ?? '';
+			$file = isset( $frame['file'] ) ? realpath( $frame['file'] ) : false;
+			if ( false === $file ) {
+				continue;
+			}
 			if ( 0 === strpos( $file, $others ) && 0 !== strpos( $file, $ours ) ) {
 				return true;
 			}
@@ -55,10 +61,63 @@ class OtherPluginsUntouchedTest extends WP_UnitTestCase {
 		return false;
 	}
 
+	/**
+	 * A directory's real path with a trailing slash, or null when it does not exist.
+	 *
+	 * @param string $path Directory.
+	 */
+	private function real_dir( string $path ): ?string {
+		$real = realpath( $path );
+		return false === $real ? null : trailingslashit( $real );
+	}
+
 	public function test_a_run_writes_only_to_wordpress_tables_and_expired_transient_rows() {
+		$this->build_fixture();
+		$this->assert_run_writes_are_allowed();
+	}
+
+	public function test_woocommerce_orders_and_notes_are_not_written() {
+		$this->skip_without_woocommerce();
+		$this->build_fixture();
+		$this->build_woocommerce_fixture();
+		$this->assert_run_writes_are_allowed();
+	}
+
+	/**
+	 * The recorder must see a forbidden write, or the run's check passes for the wrong reason.
+	 */
+	public function test_the_recorder_catches_a_forbidden_write() {
 		global $wpdb;
 
 		$this->build_fixture();
+		$tables  = array_values( $wpdb->tables( 'all' ) );
+		$allowed = $this->expired_transient_row_names( time() );
+
+		$this->queries = array();
+		add_filter( 'query', array( $this, 'record_query' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A forbidden write on purpose: the recorder must catch it.
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}otherplugin_data WHERE 1=0" );
+		delete_option( 'otherplugin_settings' );
+		remove_filter( 'query', array( $this, 'record_query' ) );
+
+		$problems = array();
+		foreach ( $this->queries as $query ) {
+			$problem = $this->problem_with( $query['sql'], $tables, $allowed );
+			if ( null !== $problem ) {
+				$problems[] = $problem;
+			}
+		}
+		$this->assertCount( 2, $problems, "The recorder must report both forbidden writes:\n" . implode( "\n", $problems ) );
+		$this->assertStringContainsString( 'otherplugin_data', $problems[0] );
+		$this->assertStringContainsString( 'otherplugin_settings', $problems[1] );
+	}
+
+	/**
+	 * Counts and runs every kind with the recorder on, then fails on any write that is not allowed.
+	 */
+	private function assert_run_writes_are_allowed(): void {
+		global $wpdb;
+
 		$now     = time();
 		$allowed = $this->expired_transient_row_names( $now );
 		$this->assertCount( 4, $allowed );

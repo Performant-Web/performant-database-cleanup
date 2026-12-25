@@ -133,12 +133,20 @@ trait OtherPluginData {
 		$this->make_post( 'otherplugin_item', 'publish' );
 		$this->make_post( 'otherplugin_item', 'publish' );
 		$this->make_post( 'attachment', 'trash', 40 );
+	}
 
-		if ( class_exists( 'WooCommerce' ) && function_exists( 'wc_create_order' ) ) {
-			$this->build_woocommerce_fixture();
+	/**
+	 * The WooCommerce cases need WooCommerce. Without it they skip, with the reason, so the report shows it.
+	 */
+	private function skip_without_woocommerce(): void {
+		if ( ! function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active: the order, product and order-note cases need it (.dev.env WOOCOMMERCE=on).' );
 		}
 	}
 
+	/**
+	 * Products, a live and a trashed order, and order notes. Call only after skip_without_woocommerce().
+	 */
 	private function build_woocommerce_fixture(): void {
 		$product = $this->make_post( 'product', 'publish' );
 		$this->make_post( 'product', 'publish' );
