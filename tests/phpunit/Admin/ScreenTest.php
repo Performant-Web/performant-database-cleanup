@@ -96,6 +96,12 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '<h2>Autoload</h2>', $html );
 	}
 
+	public function test_status_header_comes_before_the_tables_section() {
+		$html = $this->render();
+		$this->assertLessThan( strpos( $html, '<h2>Tables</h2>' ), strpos( $html, 'perfdbc-status' ) );
+		$this->assertGreaterThan( strpos( $html, '</h1>' ), strpos( $html, 'perfdbc-status' ) );
+	}
+
 	public function test_query_budget_and_no_writes() {
 		global $wpdb;
 		$seen = array();

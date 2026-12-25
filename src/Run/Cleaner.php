@@ -229,6 +229,8 @@ final class Cleaner {
 				'kind'    => $key,
 				'removed' => $removed,
 				'id'      => $id,
+				'cause'   => $cause,
+				'fix'     => $fix,
 			)
 		);
 		return self::end( $key, $removed, 'failed' );
