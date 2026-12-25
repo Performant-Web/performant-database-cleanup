@@ -7,6 +7,7 @@
 
 namespace Performant\DatabaseCleanup\Admin;
 
+use Performant\DatabaseCleanup\Core\Diagnostics;
 use Performant\DatabaseCleanup\Core\Status;
 use Performant\DatabaseCleanup\Count\Ticket;
 use Performant\DatabaseCleanup\Kinds\Revisions;
@@ -68,6 +69,7 @@ final class Screen {
 		self::render_autoload( Autoload::read() );
 		self::render_cleanup();
 		Runs::render_log();
+		self::render_diagnostics();
 		echo '</div>';
 	}
 
@@ -263,5 +265,15 @@ final class Screen {
 			. esc_html__( 'Keep the newest', 'performant-database-cleanup' )
 			. ' <input type="number" name="revisions_keep" min="1" max="' . (int) Revisions::MAX_KEEP . '" value="' . (int) $keep . '" class="small-text"> '
 			. esc_html__( 'per post', 'performant-database-cleanup' ) . '</label></p>';
+	}
+
+	/**
+	 * The Copy diagnostics section: a read-only box that works without JavaScript, and a Copy button the script shows.
+	 */
+	private static function render_diagnostics(): void {
+		echo '<h2>' . esc_html__( 'Copy diagnostics', 'performant-database-cleanup' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Paste this when you ask for help. It holds no content of your site.', 'performant-database-cleanup' ) . '</p>';
+		echo '<p><textarea id="perfdbc-diagnostics" class="large-text code" rows="12" readonly aria-label="' . esc_attr__( 'Diagnostics', 'performant-database-cleanup' ) . '">' . esc_textarea( Diagnostics::text() ) . '</textarea></p>';
+		echo '<p><button type="button" class="button" id="perfdbc-copy" hidden>' . esc_html__( 'Copy', 'performant-database-cleanup' ) . '</button></p>';
 	}
 }
