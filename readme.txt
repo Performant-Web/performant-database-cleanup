@@ -17,3 +17,4 @@ Performant Database Cleanup is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Deactivating stops the plugin's scheduled work and keeps its settings; deleting the plugin removes everything it stored (options, transients, scheduled events) on every site, unless that site chose to keep the data.

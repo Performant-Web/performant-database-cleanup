@@ -35,4 +35,6 @@ if ( ! Performant\DatabaseCleanup\Requirements::are_met( PHP_VERSION, get_blogin
 require_once __DIR__ . '/src/Autoloader.php';
 Performant\DatabaseCleanup\Autoloader::register( __DIR__ . '/src' );
 
+register_deactivation_hook( PERFDBC_FILE, array( Performant\DatabaseCleanup\Lifecycle::class, 'deactivate' ) );
+
 add_action( 'plugins_loaded', array( Performant\DatabaseCleanup\Plugin::class, 'boot' ) );
