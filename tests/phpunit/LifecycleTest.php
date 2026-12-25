@@ -7,6 +7,7 @@
 
 namespace Performant\DatabaseCleanup\Tests;
 
+use Performant\DatabaseCleanup\Core\Jobs;
 use Performant\DatabaseCleanup\Lifecycle;
 use WP_UnitTestCase;
 
@@ -124,15 +125,46 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( 'publish', get_post_status( $post_id ) );
 	}
 
-	public function test_uninstall_with_keep_data_removes_nothing() {
+	public function test_uninstall_with_keep_data_keeps_every_row_but_no_pending_step() {
 		$this->seed();
+		\Performant\DatabaseCleanup\Core\Events::record( 'cleaned' );
 		update_option( 'perfdbc_keep_data', '1', false );
+		$before = $this->rows_starting_with( 'perfdbc_' );
 
 		Lifecycle::uninstall();
 
 		$this->assert_seeded_rows_kept();
+		$this->assertSame( $before, $this->rows_starting_with( 'perfdbc_' ) );
 		$this->assertSame( '1', get_option( 'perfdbc_keep_data' ) );
-		$this->assertNotFalse( wp_next_scheduled( 'perfdbc_job_test' ) );
+		$this->assertSame( array(), $this->our_cron_hooks() );
+	}
+
+	public function test_a_started_run_is_stopped_on_deactivate_and_fully_removed_on_uninstall() {
+		Jobs::register( 'demo', array( 'callback' => '__return_false' ) );
+		Jobs::use_runner( 'wp-cron' );
+		$this->assertTrue( Jobs::start( 'demo', array( 'kind' => 'revisions' ) ) );
+		\Performant\DatabaseCleanup\Core\Events::record( 'cleaned', array( 'count' => 2 ) );
+		update_option( 'perfdbc_settings', array( 'revisions_keep' => 5 ), false );
+		update_option( 'perfdbc_counts', array( 'revisions' => array( 'number' => 3 ) ), false );
+		set_transient( 'perfdbc_ticket_revisions', array( 'user' => 1 ), 900 );
+
+		Lifecycle::deactivate();
+		Jobs::use_runner( null );
+
+		wp_cache_flush();
+		$this->assertSame( array(), $this->our_cron_hooks() );
+		foreach ( array( 'perfdbc_events', 'perfdbc_settings', 'perfdbc_counts' ) as $name ) {
+			$this->assertNotFalse( get_option( $name ), $name );
+		}
+		$this->assertSame( 'idle', Jobs::stored()['demo']['state'] );
+		$this->assertFalse( Jobs::status( 'demo' )['running'] );
+
+		Lifecycle::uninstall();
+
+		$this->assertSame( array(), $this->rows_starting_with( 'perfdbc_' ) );
+		$this->assertSame( array(), $this->rows_starting_with( '_transient_perfdbc_' ) );
+		$this->assertSame( array(), $this->rows_starting_with( '_transient_timeout_perfdbc_' ) );
+		$this->assertSame( array(), $this->our_cron_hooks() );
 	}
 
 	public function test_deactivate_cancels_our_action_scheduler_actions() {

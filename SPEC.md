@@ -176,6 +176,7 @@ What v0.1 does, all of it free.
 | 13 | `Run\Reminder` | The first-run backup reminder and its stored flag | none |
 | 14 | `Admin\Screen` | The one screen: status header, report, counts, buttons, log, copy diagnostics | 1, 2, 3, 11, 12 |
 | 14a | `Admin\Runs` | The clean-up rows' Delete, progress and Cancel, and the Log section | 11, 12, C5, C6 |
+| 14b | `Admin\KeepData` | The "Keep data" tick box at the bottom of the screen (a plain `admin-post.php` form, option `perfdbc_keep_data`) | 16 |
 | 15 | `Admin\Rest` | Routes below | 1, 2, 3, 11, 12 |
 | 16 | `Lifecycle` | Requirement check, activation, uninstall | C12 |
 
@@ -275,8 +276,8 @@ Edge cases to test: no revisions at all; a post with exactly M revisions; a revi
 
 - **Install:** a requirement check that shows a notice on the Plugins screen, and does nothing else, when WordPress or PHP is too old. Nothing is counted or deleted on activation.
 - **Upgrade:** option names never change; a later version adds, never renames. No upgrade is needed from 0.1.
-- **Deactivate:** stops any running job and keeps the settings and the log.
-- **Uninstall:** removes our options, transients, job state and log lines, unless "Keep data" is ticked. Content cleaned earlier cannot return; nothing about it is stored. Posts, comments, options and tables of the site are never touched by uninstall.
+- **Deactivate:** stops any running job (stop flag set, pending steps removed, job state marked idle) and keeps the settings, counts and the log.
+- **Uninstall:** removes our options, transients, job state and log lines, unless "Keep data" is ticked (section "When you delete this plugin" on the screen; unticked by default). With it ticked, only pending steps are removed: a deleted plugin leaves no work scheduled. Content cleaned earlier cannot return; nothing about it is stored. Posts, comments, options and tables of the site are never touched by uninstall.
 
 ## 15. Open questions
 
