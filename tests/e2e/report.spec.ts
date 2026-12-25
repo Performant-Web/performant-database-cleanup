@@ -16,4 +16,13 @@ test.describe( 'Report', () => {
 
 		expect( ourLogLines( readDebugLog() ) ).toEqual( [] );
 	} );
+
+	test( 'Count on Old auto-drafts shows a number in its row', async ( { admin, page } ) => {
+		await admin.visitAdminPage( 'tools.php?page=performant-database-cleanup' );
+		const row = page.getByRole( 'row', { name: /Old auto-drafts/ } );
+		await row.getByRole( 'button', { name: 'Count' } ).click();
+		await expect( row.getByText( /^\d[\d,.]* items/ ) ).toBeVisible();
+
+		expect( ourLogLines( readDebugLog() ) ).toEqual( [] );
+	} );
 } );

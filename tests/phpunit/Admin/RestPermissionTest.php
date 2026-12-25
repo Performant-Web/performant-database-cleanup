@@ -77,4 +77,28 @@ class RestPermissionTest extends WP_UnitTestCase {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$this->assertSame( array( 'revisions' => array( 'count' => 3 ) ), $this->get_report()->get_data()['counts'] );
 	}
+
+	/**
+	 * The count route refuses guests and non-administrators and makes no ticket.
+	 *
+	 * @dataProvider count_users
+	 * @param string $role   Role, empty for a guest.
+	 * @param int    $status Expected status.
+	 */
+	public function test_count_route_is_refused( string $role, int $status ) {
+		global $wp_rest_server;
+		wp_set_current_user( '' === $role ? 0 : self::factory()->user->create( array( 'role' => $role ) ) );
+		$request = new WP_REST_Request( 'POST', '/perfdbc/v1/count' );
+		$request->set_body_params( array( 'kind' => 'auto_drafts' ) );
+		$this->assertSame( $status, $wp_rest_server->dispatch( $request )->get_status() );
+		$this->assertFalse( get_transient( 'perfdbc_ticket_auto_drafts' ) );
+	}
+
+	public function count_users(): array {
+		return array(
+			'guest'      => array( '', 401 ),
+			'subscriber' => array( 'subscriber', 403 ),
+			'editor'     => array( 'editor', 403 ),
+		);
+	}
 }

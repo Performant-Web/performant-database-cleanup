@@ -7,7 +7,10 @@
 
 namespace Performant\DatabaseCleanup\Admin;
 
+use Performant\DatabaseCleanup\Count\Ticket;
+use Performant\DatabaseCleanup\Kinds\Revisions;
 use Performant\DatabaseCleanup\Report\Autoload;
+use Performant\DatabaseCleanup\Report\Orphans;
 use Performant\DatabaseCleanup\Report\Tables;
 
 /**
@@ -24,6 +27,20 @@ final class Screen {
 	 */
 	public static function hook(): void {
 		add_action( 'admin_menu', array( self::class, 'register' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
+	}
+
+	/**
+	 * Load the screen's script on our page only.
+	 *
+	 * @param string $hook_suffix The admin page being loaded.
+	 */
+	public static function enqueue( string $hook_suffix ): void {
+		if ( 'tools_page_' . self::SLUG !== $hook_suffix ) {
+			return;
+		}
+		wp_enqueue_script( 'perfdbc-screen', plugins_url( 'assets/js/screen.js', PERFDBC_FILE ), array( 'wp-api-fetch', 'wp-i18n', 'wp-a11y' ), PERFDBC_VERSION, true );
+		wp_set_script_translations( 'perfdbc-screen', 'performant-database-cleanup' );
 	}
 
 	/**
@@ -47,6 +64,7 @@ final class Screen {
 		echo '<p>' . esc_html__( 'Looking at this screen changes nothing.', 'performant-database-cleanup' ) . '</p>';
 		self::render_tables( Tables::read() );
 		self::render_autoload( Autoload::read() );
+		self::render_cleanup();
 		echo '</div>';
 	}
 
@@ -144,5 +162,102 @@ final class Screen {
 			echo '<td>' . esc_html( $owner ) . '</td></tr>';
 		}
 		echo '</tbody></table>';
+	}
+
+	/**
+	 * The Clean up section: one row per kind with its last count and a Count button. Counts nothing itself.
+	 */
+	private static function render_cleanup(): void {
+		$counts = get_option( Orphans::OPTION, array() );
+		$counts = is_array( $counts ) ? $counts : array();
+
+		echo '<h2>' . esc_html__( 'Clean up', 'performant-database-cleanup' ) . '</h2>';
+		echo '<p>' . esc_html__( 'Counting deletes nothing. Each count is kept for 15 minutes.', 'performant-database-cleanup' ) . '</p>';
+		echo '<noscript><p>' . esc_html__( 'Counting needs JavaScript.', 'performant-database-cleanup' ) . '</p></noscript>';
+		echo '<table class="widefat striped" id="perfdbc-cleanup"><tbody>';
+		foreach ( Ticket::kinds() as $key => $kind ) {
+			echo '<tr data-kind="' . esc_attr( $key ) . '"><td><strong>' . esc_html( $kind->label() ) . '</strong><br>' . esc_html( $kind->describe() ) . '</td>';
+			echo '<td class="perfdbc-result">' . self::last_count( $counts[ $key ] ?? null, 'items' ) . '</td><td>'; // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped in last_count().
+			if ( 'revisions' === $key ) {
+				self::revision_inputs();
+			}
+			self::count_button( $key, __( 'Count', 'performant-database-cleanup' ) );
+			echo '</td></tr>';
+		}
+		$orphans = $counts['orphans'] ?? null;
+		$names   = array(
+			'postmeta'    => __( 'Orphaned post meta', 'performant-database-cleanup' ),
+			'commentmeta' => __( 'Orphaned comment meta', 'performant-database-cleanup' ),
+			'termmeta'    => __( 'Orphaned term meta', 'performant-database-cleanup' ),
+		);
+		foreach ( $names as $name => $label ) {
+			$entry = is_array( $orphans ) && isset( $orphans[ $name ] )
+				? array(
+					'number' => (int) $orphans[ $name ],
+					'capped' => Orphans::is_capped( (int) $orphans[ $name ] ),
+					'at'     => $orphans['at'] ?? 0,
+				)
+				: null;
+			echo '<tr data-orphan="' . esc_attr( $name ) . '"><td><strong>' . esc_html( $label ) . '</strong></td>';
+			echo '<td class="perfdbc-result">' . self::last_count( $entry, 'rows' ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput -- Escaped in last_count().
+			if ( 'postmeta' === $name ) {
+				echo '<td rowspan="3">';
+				self::count_button( 'orphans', __( 'Count orphaned data', 'performant-database-cleanup' ) );
+				echo '<p>' . esc_html__( 'Counted only. This version does not delete orphaned data.', 'performant-database-cleanup' ) . '</p></td>';
+			}
+			echo '</tr>';
+		}
+		echo '</tbody></table>';
+	}
+
+	/**
+	 * The stored count of a row as escaped HTML.
+	 *
+	 * @param array<string, mixed>|null $entry Stored count: number, capped, at.
+	 * @param string                    $unit  items or rows.
+	 */
+	private static function last_count( ?array $entry, string $unit ): string {
+		if ( null === $entry ) {
+			return esc_html__( 'Not counted yet', 'performant-database-cleanup' );
+		}
+		$number = number_format_i18n( (int) $entry['number'] );
+		if ( ! empty( $entry['capped'] ) ) {
+			/* translators: %s: a number such as 100,000. */
+			$text = sprintf( __( '%s or more', 'performant-database-cleanup' ), $number );
+		} else {
+			/* translators: 1: number, 2: items or rows. */
+			$text = sprintf( __( '%1$s %2$s', 'performant-database-cleanup' ), $number, 'rows' === $unit ? __( 'rows', 'performant-database-cleanup' ) : __( 'items', 'performant-database-cleanup' ) );
+		}
+		if ( ! empty( $entry['at'] ) ) {
+			/* translators: %s: time such as "5 minutes". */
+			$text .= ' ' . sprintf( __( '(counted %s ago)', 'performant-database-cleanup' ), human_time_diff( (int) $entry['at'] ) );
+		}
+		return esc_html( $text );
+	}
+
+	/**
+	 * A Count button, hidden until the script shows it.
+	 *
+	 * @param string $key   Kind key or orphans.
+	 * @param string $label Button text.
+	 */
+	private static function count_button( string $key, string $label ): void {
+		echo '<button type="button" class="button perfdbc-count" data-kind="' . esc_attr( $key ) . '" hidden>' . esc_html( $label ) . '</button>';
+	}
+
+	/**
+	 * The two revision settings, prefilled from perfdbc_settings.
+	 */
+	private static function revision_inputs(): void {
+		$settings = get_option( Revisions::OPTION, array() );
+		$settings = is_array( $settings ) ? $settings : array();
+		$days     = (int) ( $settings['revisions_days'] ?? Revisions::DEFAULT_DAYS );
+		$keep     = (int) ( $settings['revisions_keep'] ?? Revisions::DEFAULT_KEEP );
+		echo '<p class="perfdbc-settings" hidden><label>' . esc_html__( 'Older than', 'performant-database-cleanup' )
+			. ' <input type="number" name="revisions_days" min="1" max="' . (int) Revisions::MAX_DAYS . '" value="' . (int) $days . '" class="small-text"> '
+			. esc_html__( 'days', 'performant-database-cleanup' ) . '</label><br><label>'
+			. esc_html__( 'Keep the newest', 'performant-database-cleanup' )
+			. ' <input type="number" name="revisions_keep" min="1" max="' . (int) Revisions::MAX_KEEP . '" value="' . (int) $keep . '" class="small-text"> '
+			. esc_html__( 'per post', 'performant-database-cleanup' ) . '</label></p>';
 	}
 }
