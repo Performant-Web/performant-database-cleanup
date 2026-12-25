@@ -11,7 +11,7 @@ See what is bloating your database, then clean old revisions, drafts, trash and 
 
 == Description ==
 
-Performant Database Cleanup is in development and not yet released.
+Performant Database Cleanup adds a screen under Tools → Database Cleanup. It shows your database tables with their sizes, and what WordPress loads on every page (autoload) with the 20 largest options. Looking at the screen changes nothing.
 
 == Frequently Asked Questions ==
 
@@ -23,5 +23,6 @@ Options marked to load on every request are read from the database on every page
 
 = 0.1.0 =
 * In development.
+* New screen under Tools → Database Cleanup with the Tables and Autoload sections, and a read-only REST report for administrators.
 * Deactivating stops the plugin's scheduled work and keeps its settings; deleting the plugin removes everything it stored (options, transients, scheduled events) on every site, unless that site chose to keep the data.
 * The autoload report: the total WordPress loads on every request, its 20 largest options with a guess at the plugin that owns each, and a green or amber level against WordPress's own Site Health limit.
