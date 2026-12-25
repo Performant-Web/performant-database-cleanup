@@ -1,0 +1,259 @@
+<?php
+/**
+ * The fixture and the run helper shared by ListIsClosedTest and OtherPluginsUntouchedTest (SPEC §12, P1 and P2).
+ *
+ * @package Performant\DatabaseCleanup
+ */
+
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders -- Test code: it builds and reads rows directly; table names come from $wpdb.
+
+namespace Performant\DatabaseCleanup\Tests\Fixtures;
+
+use Performant\DatabaseCleanup\Count\Ticket;
+
+/**
+ * WordPress's own clutter beside another plugin's data, and a run of the six kinds written without the Cleaner.
+ *
+ * Until Run\Cleaner exists, run_all_kinds() deletes the way SPEC F4 requires: wp_delete_post(), wp_delete_comment(),
+ * delete_transient(). The Cleaner's issue switches both tests to it.
+ */
+trait OtherPluginData {
+
+	/**
+	 * Post types whose rows must never change.
+	 *
+	 * @var list<string>
+	 */
+	private $stay_types = array( 'otherplugin_slide', 'otherplugin_item', 'attachment', 'product', 'product_variation', 'shop_order' );
+
+	/**
+	 * Rows the six kinds match in the fixture, by kind key.
+	 *
+	 * @var array<string, int>
+	 */
+	private $expected_matches = array(
+		'revisions'          => 3,
+		'auto_drafts'        => 1,
+		'trashed_posts'      => 1,
+		'expired_transients' => 2,
+		'spam_comments'      => 1,
+		'trashed_comments'   => 1,
+	);
+
+	private function register_other_plugin_types(): void {
+		register_post_type( 'otherplugin_slide', array( 'show_ui' => false ) );
+		register_post_type( 'otherplugin_item', array( 'show_ui' => true ) );
+	}
+
+	private function unregister_other_plugin_types(): void {
+		unregister_post_type( 'otherplugin_slide' );
+		unregister_post_type( 'otherplugin_item' );
+	}
+
+	/**
+	 * A post row of $type dated $days_ago days back; trashed ones also get _wp_trash_meta_time.
+	 *
+	 * @param string $type        Post type.
+	 * @param string $status      Post status.
+	 * @param int    $days_ago    Age in days (of the date, and of the trashing).
+	 * @param int    $post_parent Parent id.
+	 * @return int
+	 */
+	private function make_post( string $type, string $status, int $days_ago = 0, int $post_parent = 0 ): int {
+		$time = time() - $days_ago * DAY_IN_SECONDS;
+		$id   = wp_insert_post(
+			array(
+				'post_type'     => $type,
+				'post_status'   => $status,
+				'post_title'    => "{$type} {$days_ago}",
+				'post_name'     => 'inherit' === $status ? "{$post_parent}-revision-v1-{$days_ago}-" . wp_generate_password( 6, false ) : '',
+				'post_parent'   => $post_parent,
+				'post_date'     => wp_date( 'Y-m-d H:i:s', $time ),
+				'post_date_gmt' => gmdate( 'Y-m-d H:i:s', $time ),
+			)
+		);
+		if ( 'trash' === $status ) {
+			update_post_meta( $id, '_wp_trash_meta_time', $time );
+		}
+		return $id;
+	}
+
+	private function make_comment( int $post_id, string $approved, string $type = 'comment', int $trashed_days_ago = 0 ): int {
+		$id = wp_insert_comment(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_approved' => $approved,
+				'comment_type'     => $type,
+				'comment_content'  => 'Fixture',
+			)
+		);
+		if ( $trashed_days_ago ) {
+			add_comment_meta( $id, '_wp_trash_meta_time', time() - $trashed_days_ago * DAY_IN_SECONDS );
+		}
+		return (int) $id;
+	}
+
+	/**
+	 * Build the clutter that should go and the data that must stay.
+	 */
+	private function build_fixture(): void {
+		global $wpdb;
+
+		$this->register_other_plugin_types();
+
+		// WordPress's clutter.
+		$parent = $this->make_post( 'post', 'publish' );
+		for ( $i = 0; $i < 8; $i++ ) {
+			$this->make_post( 'revision', 'inherit', 40 + $i, $parent );
+		}
+		$this->make_post( 'post', 'auto-draft', 8 );
+		$this->make_post( 'post', 'trash', 31 );
+		set_transient( 'perfdbc_fixture_a', 'a', HOUR_IN_SECONDS );
+		set_transient( 'perfdbc_fixture_b', 'b', HOUR_IN_SECONDS );
+		update_option( '_transient_timeout_perfdbc_fixture_a', time() - 100 );
+		update_option( '_transient_timeout_perfdbc_fixture_b', time() - 200 );
+		$this->make_comment( $parent, 'spam' );
+		$this->make_comment( $parent, 'trash', 'comment', 31 );
+
+		// Another plugin's data.
+		$table = $wpdb->prefix . 'otherplugin_data';
+		$wpdb->query( "DROP TEMPORARY TABLE IF EXISTS {$table}" );
+		$wpdb->query( "CREATE TABLE {$table} ( id INT NOT NULL AUTO_INCREMENT PRIMARY KEY, v VARCHAR(20) NOT NULL ) ENGINE=InnoDB" );
+		for ( $i = 0; $i < 10; $i++ ) {
+			$wpdb->insert( $table, array( 'v' => "row{$i}" ) );
+		}
+		update_option( 'otherplugin_settings', array( 'a' => 1 ), true );
+		update_option( 'otherplugin_big', str_repeat( 'x', 2000 ), true );
+		set_transient( 'otherplugin_cache', 'live', DAY_IN_SECONDS );
+		update_option( '_transient_otherplugin_noexpiry', 'value-only', false );
+
+		$this->make_post( 'otherplugin_slide', 'publish' );
+		$this->make_post( 'otherplugin_slide', 'publish' );
+		$this->make_post( 'otherplugin_slide', 'trash', 40 );
+		$this->make_post( 'otherplugin_item', 'publish' );
+		$this->make_post( 'otherplugin_item', 'publish' );
+		$this->make_post( 'attachment', 'trash', 40 );
+
+		if ( class_exists( 'WooCommerce' ) && function_exists( 'wc_create_order' ) ) {
+			$this->build_woocommerce_fixture();
+		}
+	}
+
+	private function build_woocommerce_fixture(): void {
+		$product = $this->make_post( 'product', 'publish' );
+		$this->make_post( 'product', 'publish' );
+		$this->make_post( 'product', 'publish' );
+		$this->make_post( 'product_variation', 'publish', 0, $product );
+
+		$live   = wc_create_order();
+		$old    = wc_create_order();
+		$old_id = $old->get_id();
+		$old->delete( false );
+		update_post_meta( $old_id, '_wp_trash_meta_time', time() - 40 * DAY_IN_SECONDS );
+
+		$this->make_comment( $live->get_id(), 'spam', 'order_note' );
+		$this->make_comment( $live->get_id(), 'trash', 'order_note', 40 );
+	}
+
+	/**
+	 * Row counts of everything that must stay as it is, for a before and after comparison.
+	 *
+	 * @return array<string, int>
+	 */
+	private function snapshot_must_stay(): array {
+		global $wpdb;
+
+		$snapshot = array();
+		// A temporary table in the test run, so SHOW TABLES cannot list it.
+		$own_table              = $wpdb->prefix . 'otherplugin_data';
+		$snapshot[ $own_table ] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$own_table}" );
+
+		$like = array( $wpdb->esc_like( $wpdb->prefix . 'wc_' ) . '%', $wpdb->esc_like( $wpdb->prefix . 'woocommerce_' ) . '%' );
+		foreach ( $like as $pattern ) {
+			foreach ( $wpdb->get_col( $wpdb->prepare( 'SHOW TABLES LIKE %s', $pattern ) ) as $table ) {
+				$snapshot[ $table ] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+			}
+		}
+		foreach ( $this->stay_types as $type ) {
+			$snapshot[ "post:{$type}" ] = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = %s", $type ) );
+		}
+		$snapshot['comment:order_note']  = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->comments} WHERE comment_type = 'order_note'" );
+		$snapshot['options:otherplugin'] = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
+				'%' . $wpdb->esc_like( 'otherplugin_' ) . '%',
+				'%' . $wpdb->esc_like( '_transient_timeout_otherplugin_' ) . '%'
+			)
+		);
+		ksort( $snapshot );
+		return $snapshot;
+	}
+
+	/**
+	 * Names of the expired transients' timeout and value rows, before a run.
+	 *
+	 * @param int $now Unix time.
+	 * @return list<string>
+	 */
+	private function expired_transient_row_names( int $now ): array {
+		$kind  = Ticket::kind( 'expired_transients' );
+		$names = array();
+		foreach ( $kind->ids( $now, 500 ) as $timeout ) {
+			$names[] = $timeout;
+			$names[] = str_replace( '_timeout_', '_', $timeout );
+		}
+		return $names;
+	}
+
+	/**
+	 * The count of each kind.
+	 *
+	 * @param int $now Unix time.
+	 * @return array<string, int>
+	 */
+	private function count_all_kinds( int $now ): array {
+		$counts = array();
+		foreach ( Ticket::kinds() as $key => $kind ) {
+			$counts[ $key ] = $kind->count( $now )['number'];
+		}
+		return $counts;
+	}
+
+	/**
+	 * Run every kind in F3 order: batches of 500 ids until none are left, each deleted through WordPress's functions.
+	 *
+	 * @param int $now Unix time.
+	 */
+	private function run_all_kinds( int $now ): void {
+		foreach ( Ticket::kinds() as $key => $kind ) {
+			for ( $batch = 0; $batch < 50; $batch++ ) {
+				$ids = $kind->ids( $now, 500 );
+				if ( array() === $ids ) {
+					continue 2;
+				}
+				foreach ( $ids as $id ) {
+					$this->delete_one( $kind->object_type(), $id );
+				}
+			}
+			$this->fail( "Kind {$key} still matched rows after 50 batches." );
+		}
+	}
+
+	/**
+	 * Delete one matched row the way SPEC F4 says.
+	 *
+	 * @param string     $type Object type of the kind.
+	 * @param int|string $id   Id, or the timeout option name for a transient.
+	 */
+	private function delete_one( string $type, $id ): void {
+		if ( 'post' === $type ) {
+			wp_delete_post( (int) $id, true );
+		} elseif ( 'comment' === $type ) {
+			wp_delete_comment( (int) $id, true );
+		} elseif ( 0 === strpos( (string) $id, '_site_transient_timeout_' ) ) {
+			delete_site_transient( substr( (string) $id, strlen( '_site_transient_timeout_' ) ) );
+		} else {
+			delete_transient( substr( (string) $id, strlen( '_transient_timeout_' ) ) );
+		}
+	}
+}

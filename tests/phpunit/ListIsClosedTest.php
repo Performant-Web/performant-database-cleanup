@@ -1,0 +1,96 @@
+<?php
+/**
+ * P1 / Must never 1: a run touches only the six kinds (SPEC §6, §11, §12).
+ *
+ * @package Performant\DatabaseCleanup
+ */
+
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL -- Test code reads row counts directly.
+
+namespace Performant\DatabaseCleanup\Tests;
+
+use Performant\DatabaseCleanup\Tests\Fixtures\OtherPluginData;
+use WP_UnitTestCase;
+
+/**
+ * After a full run: everything outside the list is unchanged and the clutter is gone.
+ */
+class ListIsClosedTest extends WP_UnitTestCase {
+
+	use OtherPluginData;
+
+	public function tear_down() {
+		$this->unregister_other_plugin_types();
+		parent::tear_down();
+	}
+
+	public function test_a_run_changes_nothing_outside_the_six_kinds() {
+		global $wpdb;
+
+		$this->build_fixture();
+		$now    = time();
+		$stay   = $this->snapshot_must_stay();
+		$counts = $this->count_all_kinds( $now );
+
+		$this->assertSame( $this->expected_matches, $counts, 'The fixture matches what it was built to match.' );
+		$this->assertSame( 10, $stay[ $wpdb->prefix . 'otherplugin_data' ] );
+
+		$posts_before    = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts}" );
+		$comments_before = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->comments}" );
+		$options_before  = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options}" );
+
+		$this->run_all_kinds( $now );
+
+		$this->assertSame( $stay, $this->snapshot_must_stay(), 'Rows outside the closed list changed.' );
+		$this->assertSame( array_fill_keys( array_keys( $counts ), 0 ), $this->count_all_kinds( $now ) );
+
+		$posts_gone = $counts['revisions'] + $counts['auto_drafts'] + $counts['trashed_posts'];
+		$this->assertSame( $posts_before - $posts_gone, (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts}" ) );
+		$this->assertSame( $comments_before - $counts['spam_comments'] - $counts['trashed_comments'], (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->comments}" ) );
+		// Each expired transient is a timeout row and a value row.
+		$this->assertSame( $options_before - 2 * $counts['expired_transients'], (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options}" ) );
+
+		$this->assertSame( 'live', get_transient( 'otherplugin_cache' ) );
+		$this->assertSame( 'value-only', get_option( '_transient_otherplugin_noexpiry' ) );
+	}
+
+	public function test_on_a_second_site_the_main_site_keeps_its_rows() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		global $wpdb;
+
+		$main_before = $this->main_site_rows();
+		$blog_id     = self::factory()->blog->create();
+		switch_to_blog( $blog_id );
+		try {
+			$this->build_fixture();
+			$now    = time();
+			$counts = $this->count_all_kinds( $now );
+			$this->assertSame( $this->expected_matches, $counts );
+			$stay = $this->snapshot_must_stay();
+			$this->run_all_kinds( $now );
+			$this->assertSame( $stay, $this->snapshot_must_stay() );
+			$this->assertSame( array_fill_keys( array_keys( $counts ), 0 ), $this->count_all_kinds( $now ) );
+		} finally {
+			restore_current_blog();
+		}
+		$this->assertSame( $main_before, $this->main_site_rows() );
+	}
+
+	/**
+	 * Row counts of the main site's tables.
+	 *
+	 * @return array<string, int>
+	 */
+	private function main_site_rows(): array {
+		global $wpdb;
+
+		$rows = array();
+		foreach ( array( 'posts', 'postmeta', 'comments', 'commentmeta', 'options' ) as $name ) {
+			$table          = $wpdb->get_blog_prefix( 1 ) . $name;
+			$rows[ $table ] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+		}
+		return $rows;
+	}
+}
