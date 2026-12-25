@@ -186,8 +186,8 @@ What v0.1 does, all of it free.
 | Last counts per kind (number, time) | option `perfdbc_counts`, autoload off | empty | Yes |
 | The count ticket of each kind (number, cutoff, user id, expiry) | transient `perfdbc_ticket_<kind>`, 15 minutes | none | Yes |
 | First-run reminder done | option `perfdbc_reminder_done`, autoload off | off | Yes |
-| Log of runs (date, kind, number, result) | CORE C6 event log; retention 180 days, hard cap 500 rows | empty | Yes |
-| Job state | CORE C5 | none | Yes |
+| Log of runs (date, kind, number, result) | CORE C6 event log: option `perfdbc_events`, autoload off; retention 180 days, hard cap 500 rows | empty | Yes |
+| Job state | CORE C5: option `perfdbc_jobs`, and `perfdbc_joblock_<name>` while a step runs, autoload off | none | Yes |
 
 No custom table of our own beyond what C5 and C6 use. The ticket holds the id of the administrator who counted it; it lives 15 minutes and is not exported.
 

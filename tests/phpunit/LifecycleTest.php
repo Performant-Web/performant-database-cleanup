@@ -75,6 +75,26 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertNotFalse( wp_next_scheduled( 'other_plugin_event' ) );
 	}
 
+	public function test_deactivate_keeps_the_event_log_and_stops_job_steps() {
+		\Performant\DatabaseCleanup\Core\Events::record( 'cleaned', array( 'count' => 2 ) );
+		wp_schedule_single_event( time(), 'perfdbc_job_demo' );
+
+		Lifecycle::deactivate();
+
+		$this->assertFalse( wp_next_scheduled( 'perfdbc_job_demo' ) );
+		$this->assertNotEmpty( get_option( 'perfdbc_events' ) );
+	}
+
+	public function test_uninstall_removes_job_state_locks_and_the_event_log() {
+		\Performant\DatabaseCleanup\Core\Events::record( 'cleaned' );
+		update_option( 'perfdbc_jobs', array( 'demo' => array( 'state' => 'idle' ) ), false );
+		add_option( 'perfdbc_joblock_demo', time(), '', false );
+
+		Lifecycle::uninstall();
+
+		$this->assertSame( array(), $this->rows_starting_with( 'perfdbc_' ) );
+	}
+
 	public function test_uninstall_removes_every_row_and_event_of_ours() {
 		$this->seed();
 		update_option( 'perfdbc_keep_data', '0', false );
