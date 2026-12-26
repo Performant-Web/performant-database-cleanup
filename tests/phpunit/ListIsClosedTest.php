@@ -20,6 +20,7 @@ class ListIsClosedTest extends WP_UnitTestCase {
 	use OtherPluginData;
 
 	public function tear_down() {
+		$this->remove_simulated_woocommerce();
 		$this->unregister_other_plugin_types();
 		parent::tear_down();
 	}
@@ -99,6 +100,34 @@ class ListIsClosedTest extends WP_UnitTestCase {
 		$this->run_all_kinds( $now );
 
 		$this->assertSame( $stay, $this->snapshot_must_stay(), 'WooCommerce rows changed.' );
+		$this->assertSame( array_fill_keys( array_keys( $counts ), 0 ), $this->count_all_kinds( $now ) );
+	}
+
+	/**
+	 * Runs on every PHPUnit run without WooCommerce, so the order, refund, product and order-note exclusions are asserted.
+	 */
+	public function test_simulated_woocommerce_orders_products_and_notes_stay() {
+		if ( function_exists( 'wc_create_order' ) ) {
+			$this->markTestSkipped( 'WooCommerce is active: the real cases run instead.' );
+		}
+
+		$this->build_fixture();
+		$this->build_simulated_woocommerce_fixture();
+		$now    = time();
+		$stay   = $this->snapshot_must_stay();
+		$counts = $this->count_all_kinds( $now );
+
+		// The simulated rows must be in the fixture, or the checks below prove nothing about them.
+		$this->assertSame( 2, $stay['post:product'] );
+		$this->assertSame( 1, $stay['post:product_variation'] );
+		$this->assertSame( 2, $stay['comment:order_note'] );
+		$this->assertSame( 3, $stay['post:shop_order'] );
+		$this->assertSame( 1, $stay['post:shop_order_refund'] );
+		$this->assertSame( $this->expected_matches, $counts, 'Simulated WooCommerce rows match no kind.' );
+
+		$this->run_all_kinds( $now );
+
+		$this->assertSame( $stay, $this->snapshot_must_stay(), 'Simulated WooCommerce rows changed.' );
 		$this->assertSame( array_fill_keys( array_keys( $counts ), 0 ), $this->count_all_kinds( $now ) );
 	}
 
