@@ -5,8 +5,11 @@
  * @package Performant\DatabaseCleanup
  */
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL -- Counting rows of every core table, for the no-write check; table names come from $wpdb.
+
 namespace Performant\DatabaseCleanup\Tests\Kinds;
 
+use Performant\DatabaseCleanup\Kinds\Kind;
 use Performant\DatabaseCleanup\Kinds\TrashedPosts;
 use WP_UnitTestCase;
 
@@ -68,6 +71,56 @@ class TrashedPostsTest extends WP_UnitTestCase {
 
 		$this->assertSame( 1, $kind->count( time() )['number'] );
 		$this->assertSame( array( $shown ), $kind->ids( time(), 500 ) );
+	}
+
+	public function test_count_query_is_capped() {
+		$this->trashed( 40 );
+		$this->trashed( 41 );
+		$this->trashed( 42 );
+
+		$queries = array();
+		$capture = static function ( $query ) use ( &$queries ) {
+			$queries[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $capture );
+		( new TrashedPosts() )->count( time() );
+		remove_filter( 'query', $capture );
+
+		$this->assertCount( 1, $queries );
+		$this->assertStringContainsString( 'LIMIT ' . Kind::CAP, $queries[0] );
+		$this->assertSame( 2, ( new TrashedPosts() )->count( time(), 2 )['number'] );
+	}
+
+	public function test_reading_changes_no_table() {
+		global $wpdb;
+
+		$this->trashed( 40 );
+		$this->trashed( 41 );
+		$before = $this->row_counts();
+
+		$kind = new TrashedPosts();
+		$kind->count( time() );
+		$kind->examples( time() );
+		$kind->ids( time(), 500 );
+
+		$this->assertSame( $before, $this->row_counts() );
+		$this->assertNotEmpty( $wpdb->tables( 'all' ) );
+	}
+
+	/**
+	 * Row count of every WordPress table.
+	 *
+	 * @return array<string, int>
+	 */
+	private function row_counts(): array {
+		global $wpdb;
+
+		$counts = array();
+		foreach ( $wpdb->tables( 'all' ) as $table ) {
+			$counts[ $table ] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+		}
+		return $counts;
 	}
 
 	public function test_identity() {
