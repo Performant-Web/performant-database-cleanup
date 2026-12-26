@@ -78,11 +78,17 @@ class LifecycleTest extends WP_UnitTestCase {
 
 	public function test_deactivate_keeps_the_event_log_and_stops_job_steps() {
 		\Performant\DatabaseCleanup\Core\Events::record( 'cleaned', array( 'count' => 2 ) );
-		wp_schedule_single_event( time(), 'perfdbc_job_demo' );
+		Jobs::register( 'demo', array( 'callback' => '__return_false' ) );
+		Jobs::use_runner( 'wp-cron' );
+		$this->assertTrue( Jobs::start( 'demo' ) );
+		$this->assertFalse( Jobs::stop_requested( 'demo' ) );
 
 		Lifecycle::deactivate();
+		Jobs::use_runner( null );
 
 		$this->assertFalse( wp_next_scheduled( 'perfdbc_job_demo' ) );
+		$this->assertTrue( Jobs::stop_requested( 'demo' ) );
+		$this->assertSame( 'idle', Jobs::stored()['demo']['state'] );
 		$this->assertNotEmpty( get_option( 'perfdbc_events' ) );
 	}
 
