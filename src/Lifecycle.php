@@ -83,6 +83,7 @@ final class Lifecycle {
 			return;
 		}
 		self::stop_work();
+		self::remove_scheduler_rows();
 		foreach ( array( self::PREFIX, '_transient_' . self::PREFIX, '_transient_timeout_' . self::PREFIX ) as $prefix ) {
 			foreach ( self::option_names_starting_with( $prefix ) as $name ) {
 				delete_option( $name );
@@ -92,6 +93,35 @@ final class Lifecycle {
 		foreach ( self::TICKET_KINDS as $kind ) {
 			delete_transient( self::PREFIX . 'ticket_' . $kind );
 		}
+	}
+
+	/**
+	 * Delete our Action Scheduler actions (any status, with their logs) and our group row on the current site.
+	 * Only rows in our group `perfdbc` are touched; nothing happens when Action Scheduler is not running,
+	 * as it then has no store to ask and nothing of ours is scheduled in it.
+	 */
+	private static function remove_scheduler_rows(): void {
+		if ( ! function_exists( 'as_get_scheduled_actions' ) || ! did_action( 'action_scheduler_init' ) ) {
+			return;
+		}
+		$ids = as_get_scheduled_actions(
+			array(
+				'group'    => self::AS_GROUP,
+				'per_page' => -1,
+			),
+			'ids'
+		);
+		// Called by name: Action Scheduler is not ours to depend on, and may not be installed.
+		$store = is_callable( array( 'ActionScheduler', 'store' ) ) ? call_user_func( array( 'ActionScheduler', 'store' ) ) : null;
+		foreach ( (array) $ids as $id ) {
+			if ( is_object( $store ) && method_exists( $store, 'delete_action' ) ) {
+				$store->delete_action( (string) $id );
+			}
+		}
+		global $wpdb;
+		// Action Scheduler has no call to remove a group; this is our own row, in its table for this site.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->delete( $wpdb->prefix . 'actionscheduler_groups', array( 'slug' => self::AS_GROUP ) );
 	}
 
 	/**
