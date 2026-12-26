@@ -5,6 +5,7 @@
 	colors="true"
 	beStrictAboutOutputDuringTests="true"
 	convertDeprecationsToExceptions="true"
+	verbose="true"
 	>
 	<testsuites>
 		<testsuite name="performant-database-cleanup">
