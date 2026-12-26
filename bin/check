@@ -305,21 +305,31 @@ check_budget() {
 	# plugin's, so it is held off in both states. Action Scheduler (a dev-stack
 	# plugin) deletes its migration flag on any plugin's deactivation, which adds
 	# 8 queries to every later load until its migration action runs again (#229).
-	# So our plugin is deactivated with Action Scheduler not loaded, and both
-	# states see the same flag. Kept out of the script below.
+	# So before each side's warm-up, the flag is set to complete and due actions
+	# run, which settles the migration in both states. The EXIT trap puts the
+	# flag back as it was (or removes it). Kept out of the script below.
 	# shellcheck disable=SC2016 # expands inside the stack
 	step budget budget.log "$WP_FN
 "'set -e
 		w() { wp_in_stack "$@"; }
 		net=""; [ "$(w eval "echo is_multisite() ? 1 : 0;")" = 1 ] && net=--network
-		queries() { w profile stage --exec='"'"'define( "DISABLE_WP_CRON", true );'"'"' --fields=stage,query_count --format=csv | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }"; }
+		had=0; start=""
+		if w option get action_scheduler_migration_status >/dev/null 2>&1; then had=1; start="$(w option get action_scheduler_migration_status)"; fi
+		settle() { w option update action_scheduler_migration_status complete >/dev/null; w cron event run --due-now >/dev/null 2>&1 || true; }
+		restore() { if [ "$had" = 1 ]; then w option update action_scheduler_migration_status "$start" >/dev/null; else w option delete action_scheduler_migration_status >/dev/null 2>&1 || true; fi; }
+		# Each measured load writes its stage,query_count rows to the log (stderr, tee'"'"'d); the total is returned.
+		queries() { w profile stage --exec='"'"'define( "DISABLE_WP_CRON", true );'"'"' --fields=stage,query_count --format=csv | tee /dev/stderr | awk -F, "NR > 1 { s += \$2 } END { print s + 0 }"; }
 		lower() { a=$(queries); b=$(queries); [ "$a" -le "$b" ] && echo "$a" || echo "$b"; }
-		trap "w plugin activate performant-database-cleanup $net --quiet" EXIT
-		queries >/dev/null
+		trap "restore; w plugin activate performant-database-cleanup $net --quiet" EXIT
+		settle
+		queries >/dev/null 2>&1
 		on=$(lower)
+		w profile hook --all --spotlight
 		w plugin deactivate performant-database-cleanup $net --skip-plugins=action-scheduler --quiet
-		queries >/dev/null
+		settle
+		queries >/dev/null 2>&1
 		off=$(lower)
+		w profile hook --all --spotlight
 		echo "front-end queries: active $on, inactive $off"
 		[ "$on" -le "$off" ]'
 	line="$(grep -m1 '^front-end queries:' "$LOGS/budget.log" || tail -n1 "$LOGS/budget.log")"
