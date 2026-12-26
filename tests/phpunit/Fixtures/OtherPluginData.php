@@ -24,7 +24,28 @@ trait OtherPluginData {
 	 *
 	 * @var list<string>
 	 */
-	private $stay_types = array( 'otherplugin_slide', 'otherplugin_item', 'attachment', 'product', 'product_variation', 'shop_order' );
+	private $stay_types = array( 'otherplugin_slide', 'otherplugin_item', 'attachment', 'product', 'product_variation', 'shop_order', 'shop_order_refund' );
+
+		/**
+		 * Ids of the posts the simulated WooCommerce block made, removed in remove_simulated_woocommerce().
+		 *
+		 * @var list<int>
+		 */
+		private $simulated_posts = array();
+
+		/**
+		 * Ids of the comments the simulated block made.
+		 *
+		 * @var list<int>
+		 */
+		private $simulated_comments = array();
+
+		/**
+		 * Whether the simulated block registered the WooCommerce post types itself.
+		 *
+		 * @var bool
+		 */
+		private $registered_simulated_types = false;
 
 	/**
 	 * Rows the six kinds match in the fixture, by kind key.
@@ -161,6 +182,59 @@ trait OtherPluginData {
 
 		$this->make_comment( $live->get_id(), 'spam', 'order_note' );
 		$this->make_comment( $live->get_id(), 'trash', 'order_note', 40 );
+	}
+
+	/**
+	 * Without WooCommerce, the order, refund, product and order-note rows the real cases use. The types are registered
+	 * with show_ui true, so only each kind's own exclusion keeps these rows out. Undone by remove_simulated_woocommerce().
+	 */
+	private function build_simulated_woocommerce_fixture(): void {
+		foreach ( array( 'shop_order', 'shop_order_refund', 'product', 'product_variation' ) as $type ) {
+			register_post_type( $type, array( 'show_ui' => true ) );
+		}
+		$this->registered_simulated_types = true;
+
+		$live = $this->simulated_post( 'shop_order', 'publish' );
+		$this->simulated_post( 'shop_order', 'trash', 40 );
+		$this->simulated_post( 'shop_order', 'auto-draft', 30 );
+		$this->simulated_post( 'shop_order_refund', 'auto-draft', 30 );
+		$product = $this->simulated_post( 'product', 'publish' );
+		$this->simulated_post( 'product', 'publish' );
+		$this->simulated_post( 'product_variation', 'publish', 0, $product );
+
+		$this->simulated_comment( $live, 'spam', 'order_note' );
+		$this->simulated_comment( $live, 'trash', 'order_note', 40 );
+	}
+
+	private function simulated_post( string $type, string $status, int $days_ago = 0, int $post_parent = 0 ): int {
+		$id = $this->make_post( $type, $status, $days_ago, $post_parent );
+
+		$this->simulated_posts[] = $id;
+		return $id;
+	}
+
+	private function simulated_comment( int $post_id, string $approved, string $type, int $trashed_days_ago = 0 ): void {
+		$this->simulated_comments[] = $this->make_comment( $post_id, $approved, $type, $trashed_days_ago );
+	}
+
+	/**
+	 * Removes the simulated rows and unregisters the types the block registered.
+	 */
+	private function remove_simulated_woocommerce(): void {
+		foreach ( $this->simulated_comments as $id ) {
+			wp_delete_comment( $id, true );
+		}
+		foreach ( $this->simulated_posts as $id ) {
+			wp_delete_post( $id, true );
+		}
+		$this->simulated_posts    = array();
+		$this->simulated_comments = array();
+		if ( $this->registered_simulated_types ) {
+			foreach ( array( 'shop_order', 'shop_order_refund', 'product', 'product_variation' ) as $type ) {
+				unregister_post_type( $type );
+			}
+			$this->registered_simulated_types = false;
+		}
 	}
 
 	/**
