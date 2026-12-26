@@ -10,6 +10,7 @@ namespace Performant\DatabaseCleanup\Tests\Admin;
 use Performant\DatabaseCleanup\Admin\Screen;
 use Performant\DatabaseCleanup\Core\Events;
 use Performant\DatabaseCleanup\Core\Jobs;
+use Performant\DatabaseCleanup\Run\Reminder;
 use WP_UnitTestCase;
 
 /**
@@ -45,6 +46,18 @@ class RunsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Removing… 400 of 1,200', $html );
 		$this->assertMatchesRegularExpression( '/<progress max="1200" value="400"/', $html );
 		$this->assertMatchesRegularExpression( '/class="button perfdbc-cancel" data-kind="trashed_posts"[^>]*>Cancel</', $html );
+	}
+
+	public function test_reminder_always_and_box_until_done() {
+		delete_option( 'perfdbc_settings' );
+		$html = $this->render();
+		$this->assertStringContainsString( 'Deleted trash cannot be brought back. Make a database backup first.', $html );
+		$this->assertStringContainsString( 'id="perfdbc-backup"', $html );
+
+		Reminder::mark_done();
+		$html = $this->render();
+		$this->assertStringContainsString( 'Deleted trash cannot be brought back.', $html );
+		$this->assertStringNotContainsString( 'id="perfdbc-backup"', $html );
 	}
 
 	public function test_no_delete_button_on_opening() {

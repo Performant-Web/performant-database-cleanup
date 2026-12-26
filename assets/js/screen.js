@@ -347,13 +347,21 @@
 
 	function onDelete( table, button ) {
 		const row = button.closest( 'tr' );
+		const backup = document.getElementById( 'perfdbc-backup' );
 		button.disabled = true;
 		apiFetch( {
 			path: '/perfdbc/v1/run',
 			method: 'POST',
-			data: { kind: button.dataset.kind },
+			data: {
+				kind: button.dataset.kind,
+				backup_confirmed: backup ? backup.checked : true,
+			},
 		} )
 			.then( () => {
+				const label = document.getElementById( 'perfdbc-backup-label' );
+				if ( label ) {
+					label.remove();
+				}
 				watching.add( button.dataset.kind );
 				poll( table );
 			} )
@@ -368,6 +376,13 @@
 					return;
 				}
 				button.disabled = false;
+				if (
+					backup &&
+					error &&
+					'perfdbc_backup_needed' === error.code
+				) {
+					backup.focus();
+				}
 				errorNotice(
 					row,
 					error && error.message

@@ -11,6 +11,7 @@ namespace Performant\DatabaseCleanup\Tests\Admin;
 
 use Performant\DatabaseCleanup\Core\Jobs;
 use Performant\DatabaseCleanup\Count\Ticket;
+use Performant\DatabaseCleanup\Run\Reminder;
 use Performant\DatabaseCleanup\Tests\Run\RunTestCase;
 use WP_REST_Request;
 
@@ -34,6 +35,7 @@ class RestRunTest extends RunTestCase {
 		$this->admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		wp_set_current_user( $this->admin );
 		$this->auto_drafts( 2 );
+		Reminder::mark_done();
 	}
 
 	public function tear_down(): void {
@@ -67,6 +69,32 @@ class RestRunTest extends RunTestCase {
 		Ticket::create( 'auto_drafts', self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$this->assertSame( 'perfdbc_count_first', $this->call( 'POST', 'run', array( 'kind' => 'auto_drafts' ) )->get_data()['code'] );
 		$this->assertFalse( $this->scheduled() );
+	}
+
+	public function test_first_run_needs_the_backup_tick() {
+		delete_option( 'perfdbc_settings' );
+		$none = $this->call( 'POST', 'run', array( 'kind' => 'auto_drafts' ) );
+		$this->assertSame( 'perfdbc_count_first', $none->get_data()['code'] );
+
+		Ticket::create( 'auto_drafts', $this->admin );
+		$refused = $this->call( 'POST', 'run', array( 'kind' => 'auto_drafts' ) );
+		$this->assertSame( 400, $refused->get_status() );
+		$this->assertSame( 'perfdbc_backup_needed', $refused->get_data()['code'] );
+		$this->assertFalse( $this->scheduled() );
+		$this->assertIsArray( get_transient( 'perfdbc_ticket_auto_drafts' ) );
+		$this->assertFalse( Reminder::done() );
+
+		$params = array(
+			'kind'             => 'auto_drafts',
+			'backup_confirmed' => true,
+		);
+		$ok     = $this->call( 'POST', 'run', $params );
+		$this->assertSame( 202, $ok->get_status() );
+		$this->assertTrue( Reminder::done() );
+
+		$this->step_to_end( 'auto_drafts' );
+		Ticket::create( 'auto_drafts', $this->admin );
+		$this->assertSame( 202, $this->call( 'POST', 'run', array( 'kind' => 'auto_drafts' ) )->get_status() );
 	}
 
 	public function test_run_with_a_ticket_starts_once() {
