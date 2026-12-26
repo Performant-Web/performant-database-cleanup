@@ -5,9 +5,12 @@
  * @package Performant\DatabaseCleanup
  */
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL -- Counting rows of every core table, for the no-write check; table names come from $wpdb.
+
 namespace Performant\DatabaseCleanup\Tests\Kinds;
 
 use Performant\DatabaseCleanup\Kinds\AutoDrafts;
+use Performant\DatabaseCleanup\Kinds\Kind;
 use Performant\DatabaseCleanup\Kinds\Posts;
 use WP_UnitTestCase;
 
@@ -62,6 +65,82 @@ class AutoDraftsTest extends WP_UnitTestCase {
 
 		$this->assertSame( $ids, ( new AutoDrafts() )->ids( time(), 500 ) );
 		$this->assertSame( array_slice( $ids, 0, 2 ), ( new AutoDrafts() )->ids( time(), 2 ) );
+	}
+
+	public function test_only_auto_draft_of_a_user_is_counted_at_8_days_and_not_at_6() {
+		$user  = self::factory()->user->create( array( 'role' => 'author' ) );
+		$young = self::factory()->post->create(
+			array(
+				'post_status' => 'auto-draft',
+				'post_author' => $user,
+				'post_title'  => '',
+				'post_date'   => Posts::site_time( time() - 6 * DAY_IN_SECONDS ),
+			)
+		);
+		$this->assertSame( 0, ( new AutoDrafts() )->count( time() )['number'] );
+
+		$old = self::factory()->post->create(
+			array(
+				'post_status' => 'auto-draft',
+				'post_author' => $user,
+				'post_title'  => '',
+				'post_date'   => Posts::site_time( time() - 8 * DAY_IN_SECONDS ),
+			)
+		);
+
+		$this->assertSame( 1, ( new AutoDrafts() )->count( time() )['number'] );
+		$this->assertSame( array( $old ), ( new AutoDrafts() )->ids( time(), 500 ) );
+		$this->assertNotContains( $young, ( new AutoDrafts() )->ids( time(), 500 ) );
+	}
+
+	public function test_count_query_is_capped() {
+		$this->auto_draft( 8 );
+		$this->auto_draft( 9 );
+		$this->auto_draft( 10 );
+
+		$queries = array();
+		$capture = static function ( $query ) use ( &$queries ) {
+			$queries[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $capture );
+		( new AutoDrafts() )->count( time() );
+		remove_filter( 'query', $capture );
+
+		$this->assertCount( 1, $queries );
+		$this->assertStringContainsString( 'LIMIT ' . Kind::CAP, $queries[0] );
+		$this->assertSame( 2, ( new AutoDrafts() )->count( time(), 2 )['number'] );
+	}
+
+	public function test_reading_changes_no_table() {
+		global $wpdb;
+
+		$this->auto_draft( 8 );
+		$this->auto_draft( 9 );
+		$before = $this->row_counts();
+
+		$kind = new AutoDrafts();
+		$kind->count( time() );
+		$kind->examples( time() );
+		$kind->ids( time(), 500 );
+
+		$this->assertSame( $before, $this->row_counts() );
+		$this->assertNotEmpty( $wpdb->tables( 'all' ) );
+	}
+
+	/**
+	 * Row count of every WordPress table.
+	 *
+	 * @return array<string, int>
+	 */
+	private function row_counts(): array {
+		global $wpdb;
+
+		$counts = array();
+		foreach ( $wpdb->tables( 'all' ) as $table ) {
+			$counts[ $table ] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" );
+		}
+		return $counts;
 	}
 
 	public function test_identity() {
