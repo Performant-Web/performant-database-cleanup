@@ -16,5 +16,7 @@ if ( version_compare( PHP_VERSION, '8.0', '<' ) ) {
 	return;
 }
 
-require_once __DIR__ . '/src/Lifecycle.php';
+// Lifecycle uses other classes of ours (Core\Jobs), so load them the way the bootstrap does.
+require_once __DIR__ . '/src/Autoloader.php';
+Performant\DatabaseCleanup\Autoloader::register( __DIR__ . '/src' );
 Performant\DatabaseCleanup\Lifecycle::uninstall();

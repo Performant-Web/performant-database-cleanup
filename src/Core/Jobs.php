@@ -111,6 +111,18 @@ final class Jobs {
 	}
 
 	/**
+	 * Mark every job idle, keeping its stop flag so a step already running stops at its next batch (deactivation).
+	 */
+	public static function mark_all_idle(): void {
+		$all = self::all();
+		foreach ( $all as $name => $state ) {
+			if ( 'idle' !== ( $state['state'] ?? 'idle' ) ) {
+				self::update( (string) $name, array( 'state' => 'idle' ) );
+			}
+		}
+	}
+
+	/**
 	 * Record progress.
 	 *
 	 * @param string $name  Job name.

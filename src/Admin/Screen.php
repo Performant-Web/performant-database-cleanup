@@ -8,6 +8,8 @@
 namespace Performant\DatabaseCleanup\Admin;
 
 use Performant\DatabaseCleanup\Core\Diagnostics;
+use Performant\DatabaseCleanup\Core\Events;
+use Performant\DatabaseCleanup\Core\Jobs;
 use Performant\DatabaseCleanup\Core\Status;
 use Performant\DatabaseCleanup\Count\Ticket;
 use Performant\DatabaseCleanup\Kinds\Revisions;
@@ -30,6 +32,7 @@ final class Screen {
 	public static function hook(): void {
 		add_action( 'admin_menu', array( self::class, 'register' ) );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
+		KeepData::hook();
 	}
 
 	/**
@@ -62,6 +65,8 @@ final class Screen {
 	 * Print the screen.
 	 */
 	public static function render(): void {
+		// One query for every option of ours the screen reads, to stay within the screen's budget (SPEC §10).
+		wp_prime_option_caches( array( Events::OPTION, Revisions::OPTION, Orphans::OPTION, Jobs::OPTION, KeepData::OPTION ) );
 		echo '<div class="wrap"><h1>' . esc_html__( 'Database Cleanup', 'performant-database-cleanup' ) . '</h1>';
 		Status::render();
 		echo '<p>' . esc_html__( 'Looking at this screen changes nothing.', 'performant-database-cleanup' ) . '</p>';
@@ -69,6 +74,7 @@ final class Screen {
 		self::render_autoload( Autoload::read() );
 		self::render_cleanup();
 		Runs::render_log();
+		KeepData::render();
 		self::render_diagnostics();
 		echo '</div>';
 	}

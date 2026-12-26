@@ -23,6 +23,10 @@ After a count you can delete that number of items. The clean-up runs in batches 
 
 Options marked to load on every request are read from the database on every page. The screen turns amber when their total is above 800,000 bytes (about 781 KB), the figure WordPress's own Site Health autoload test uses (a site can change it with the `site_status_autoloaded_options_size_limit` filter).
 
+= What happens when I delete the plugin? =
+
+Deleting the plugin removes everything it stored: its settings, counts, job state, log and temporary counts, and any clean-up step still waiting to run. Your posts, comments, other options and tables are never touched. To keep the settings and log, tick "Keep this plugin's settings and log when the plugin is deleted" at the bottom of Tools → Database Cleanup and click Save. Deactivating the plugin stops a running clean-up and keeps everything.
+
 = How do I get help? =
 
 Open Tools → Database Cleanup, copy the diagnostics block at the bottom, and paste it in the support forum.
@@ -30,6 +34,7 @@ Open Tools → Database Cleanup, copy the diagnostics block at the bottom, and p
 == Changelog ==
 
 = 0.1.0 =
+* New "When you delete this plugin" section with a Keep data tick box. Deleting the plugin removes all its data unless the box is ticked; deactivating stops a running clean-up and keeps the settings and log.
 * New Copy diagnostics block at the bottom of the screen and in Site Health → Info: versions, settings, counts and the last log lines, with no content of your site. Nothing is sent anywhere.
 * In development.
 * The Clean up section now has a Delete button after a count, with progress, Cancel, the result of each run and a Log section of what was removed (counts only).

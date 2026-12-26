@@ -27,7 +27,7 @@ final class Lifecycle {
 	private const SITES_PER_PAGE = 100;
 
 	/**
-	 * Deactivation hook: stop our cron events and Action Scheduler actions; keep options, transients and the log.
+	 * Deactivation hook: stop our cron events and Action Scheduler actions and mark runs idle; keep settings, counts and the log.
 	 *
 	 * @param bool $network_wide Whether the plugin is being network-deactivated.
 	 */
@@ -51,10 +51,19 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Unschedule every WP-Cron hook of ours on the current site, and our Action Scheduler group.
+	 * Stop every run on the current site: stop flag set, marked idle (no phantom progress after reactivating),
+	 * and every pending WP-Cron hook and Action Scheduler action of ours removed.
 	 */
 	public static function stop_work(): void {
 		Jobs::request_stop_all();
+		Jobs::mark_all_idle();
+		self::unschedule_steps();
+	}
+
+	/**
+	 * Remove every pending step and event of ours on the current site; change no option.
+	 */
+	private static function unschedule_steps(): void {
 		Jobs::unschedule_all();
 		foreach ( self::our_cron_hooks() as $hook ) {
 			wp_unschedule_hook( $hook );
@@ -69,6 +78,8 @@ final class Lifecycle {
 	 */
 	public static function uninstall_site(): void {
 		if ( '1' === get_option( self::KEEP_DATA_OPTION ) ) {
+			// A deleted plugin must not leave work scheduled, even when its data stays.
+			self::unschedule_steps();
 			return;
 		}
 		self::stop_work();
