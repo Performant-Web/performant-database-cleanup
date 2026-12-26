@@ -166,6 +166,9 @@
 	}
 
 	function progressText( done, total ) {
+		if ( ! total ) {
+			return __( 'Starting…', 'performant-database-cleanup' );
+		}
 		return sprintf(
 			/* translators: 1: rows removed so far, 2: rows to remove. */
 			__( 'Removing… %1$s of %2$s', 'performant-database-cleanup' ),
@@ -188,8 +191,13 @@
 		const text = progressText( run.done, run.total );
 		box.querySelector( 'span' ).textContent = text;
 		const bar = box.querySelector( 'progress' );
-		bar.max = run.total;
-		bar.value = run.done;
+		if ( run.total ) {
+			bar.max = run.total;
+			bar.value = run.done;
+		} else {
+			bar.removeAttribute( 'max' );
+			bar.removeAttribute( 'value' );
+		}
 		bar.setAttribute( 'aria-label', text );
 		let cancel = row.querySelector( '.perfdbc-cancel' );
 		if ( ! cancel ) {
@@ -210,19 +218,7 @@
 		}
 	}
 
-	function showResult( row, entry, run ) {
-		const cancel = row.querySelector( '.perfdbc-cancel' );
-		if ( cancel ) {
-			cancel.remove();
-		}
-		const holder = row.querySelector( '.perfdbc-result' );
-		holder.textContent = __(
-			'Not counted yet',
-			'performant-database-cleanup'
-		);
-		if ( ! entry ) {
-			return;
-		}
+	function resultText( entry, run ) {
 		const n = entry.removed.toLocaleString();
 		let text;
 		if ( 'done' === entry.result ) {
@@ -261,6 +257,23 @@
 					'performant-database-cleanup'
 				);
 		}
+		return text;
+	}
+
+	function showResult( row, entry, run ) {
+		const cancel = row.querySelector( '.perfdbc-cancel' );
+		if ( cancel ) {
+			cancel.remove();
+		}
+		const holder = row.querySelector( '.perfdbc-result' );
+		holder.textContent = __(
+			'Not counted yet',
+			'performant-database-cleanup'
+		);
+		if ( ! entry ) {
+			return;
+		}
+		const text = resultText( entry, run );
 		if ( 'failed' === entry.result ) {
 			errorNotice( row, text );
 		} else {
@@ -290,7 +303,7 @@
 				'tr[data-kind="' + line.kind + '"] strong'
 			);
 			const cells = [
-				new Date( line.time ).toLocaleString(),
+				line.date,
 				label ? label.textContent : line.kind,
 				line.removed.toLocaleString(),
 				words[ line.result ] || words.failed,
@@ -345,6 +358,32 @@
 			} );
 	}
 
+	function onDeleteError( table, row, button, backup, error ) {
+		clearExtras( row );
+		if ( error && 'perfdbc_count_first' === error.code ) {
+			button.remove();
+			errorNotice(
+				row,
+				__( 'Count first', 'performant-database-cleanup' )
+			);
+			return;
+		}
+		button.disabled = false;
+		if ( backup && error && 'perfdbc_backup_needed' === error.code ) {
+			backup.focus();
+		}
+		errorNotice(
+			row,
+			error && error.message
+				? error.message
+				: __( 'The clean-up failed.', 'performant-database-cleanup' )
+		);
+		if ( error && 'perfdbc_already_running' === error.code ) {
+			watching.add( button.dataset.kind );
+			poll( table );
+		}
+	}
+
 	function onDelete( table, button ) {
 		const row = button.closest( 'tr' );
 		const backup = document.getElementById( 'perfdbc-backup' );
@@ -365,38 +404,9 @@
 				watching.add( button.dataset.kind );
 				poll( table );
 			} )
-			.catch( ( error ) => {
-				clearExtras( row );
-				if ( error && 'perfdbc_count_first' === error.code ) {
-					button.remove();
-					errorNotice(
-						row,
-						__( 'Count first', 'performant-database-cleanup' )
-					);
-					return;
-				}
-				button.disabled = false;
-				if (
-					backup &&
-					error &&
-					'perfdbc_backup_needed' === error.code
-				) {
-					backup.focus();
-				}
-				errorNotice(
-					row,
-					error && error.message
-						? error.message
-						: __(
-								'The clean-up failed.',
-								'performant-database-cleanup'
-							)
-				);
-				if ( error && 'perfdbc_already_running' === error.code ) {
-					watching.add( button.dataset.kind );
-					poll( table );
-				}
-			} );
+			.catch( ( error ) =>
+				onDeleteError( table, row, button, backup, error )
+			);
 	}
 
 	function onCancel( table, button ) {

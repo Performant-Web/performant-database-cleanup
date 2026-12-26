@@ -159,8 +159,10 @@ class RestRunTest extends RunTestCase {
 		$this->assertCount( 1, $data['log'] );
 		$this->assertSame( 2, $data['log'][0]['removed'] );
 		$this->assertSame( 'done', $data['log'][0]['result'] );
-		foreach ( array( 'title', 'content', 'user' ) as $key ) {
-			$this->assertArrayNotHasKey( $key, $data['log'][0] );
-		}
+		$this->assertSame( array( 'time', 'date', 'kind', 'removed', 'result' ), array_keys( $data['log'][0] ) );
+		$this->assertSame(
+			wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $data['log'][0]['time'] ) ),
+			$data['log'][0]['date']
+		);
 	}
 }

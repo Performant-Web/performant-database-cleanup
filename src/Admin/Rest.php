@@ -189,6 +189,7 @@ final class Rest {
 			$data  = (array) $entry['data'];
 			$log[] = array(
 				'time'    => gmdate( 'c', (int) $entry['time'] ),
+				'date'    => (string) wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $entry['time'] ),
 				'kind'    => (string) ( $data['kind'] ?? '' ),
 				'removed' => (int) ( $data['removed'] ?? 0 ),
 				'result'  => 'failure' === $entry['kind'] ? 'failed' : (string) ( $data['result'] ?? '' ),
