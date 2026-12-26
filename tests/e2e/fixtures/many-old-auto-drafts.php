@@ -9,6 +9,10 @@
 // phpcs:disable WordPress.NamingConventions.PrefixAllGlobals, WordPress.DB.DirectDatabaseQuery -- a test-only script.
 
 global $wpdb;
+// WordPress's own daily clean-up of auto-drafts older than 7 days is due on the first request to a fresh site, and
+// would delete these rows under the run being tested. Move it a day on, as it does after running.
+wp_clear_scheduled_hook( 'wp_scheduled_auto_draft_delete' );
+wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', 'wp_scheduled_auto_draft_delete' );
 $perfdbc_old = $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE post_status = 'auto-draft'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 foreach ( $perfdbc_old as $perfdbc_id ) {
 	wp_delete_post( (int) $perfdbc_id, true );
