@@ -91,4 +91,19 @@ class StatusTest extends WP_UnitTestCase {
 		);
 		$this->assertNotContains( 'red', wp_list_pluck( Status::lines(), 'level' ) );
 	}
+
+	public function test_a_cancelled_run_clears_red() {
+		$this->fail_run( 'trashed_posts' );
+		$this->assertSame( 'red', Status::lines()[0]['level'] );
+
+		Events::record(
+			'run',
+			array(
+				'kind'    => 'trashed_posts',
+				'removed' => 0,
+				'result'  => 'cancelled',
+			)
+		);
+		$this->assertNotContains( 'red', wp_list_pluck( Status::lines(), 'level' ) );
+	}
 }

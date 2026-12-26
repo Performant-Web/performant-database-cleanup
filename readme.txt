@@ -21,7 +21,7 @@ After a count you can delete that number of items. The clean-up runs in batches 
 
 = Why does the screen turn amber for autoload? =
 
-Options marked to load on every request are read from the database on every page. The screen turns amber when their total is above 800,000 bytes (about 781 KB), the figure WordPress's own Site Health autoload test uses (a site can change it with the `site_status_autoloaded_options_size_limit` filter).
+Options marked to load on every request are read from the database on every page. The screen turns amber when their total is above 800,000 bytes (about 781 KB), the figure WordPress's own Site Health autoload test uses (a site can change it with the `site_status_autoloaded_options_size_limit` filter). The status header at the top of Tools → Database Cleanup shows this line with a Learn more link.
 
 = What happens when I delete the plugin? =
 
@@ -34,6 +34,7 @@ Open Tools → Database Cleanup, copy the diagnostics block at the bottom, and p
 == Changelog ==
 
 = 0.1.0 =
+* A status header at the top of the screen: green when nothing needs attention, amber for a large autoload total or unreadable table sizes, red when the last clean-up of a kind failed, each with its cause, a fix and a Learn more link.
 * New backup reminder above the Clean up table. Before the first clean-up on a site you tick "I have a backup"; later runs show the reminder without the box. No backup is made.
 * New "When you delete this plugin" section with a Keep data tick box. Deleting the plugin removes all its data unless the box is ticked; deactivating stops a running clean-up and keeps the settings and log.
 * New Copy diagnostics block at the bottom of the screen and in Site Health → Info: versions, settings, counts and the last log lines, with no content of your site. Nothing is sent anywhere.
