@@ -187,7 +187,7 @@ What v0.1 does, all of it free.
 | Revisions age (days) and number kept per post | option `perfdbc_settings`, autoload off | 30 and 5 | Yes |
 | Last counts per kind (number, time) | option `perfdbc_counts`, autoload off | empty | Yes |
 | The count ticket of each kind (number, cutoff, user id, expiry) | transient `perfdbc_ticket_<kind>`, 15 minutes | none | Yes |
-| First-run reminder done | option `perfdbc_reminder_done`, autoload off | off | Yes |
+| First-run reminder done | key `reminder_done` inside the option `perfdbc_settings` (autoload off; read by the screen on opening, so no extra query) | off | Yes |
 | Log of runs (date, kind, number, result) | CORE C6 event log: option `perfdbc_events`, autoload off; retention 180 days, hard cap 500 rows | empty | Yes |
 | Job state | CORE C5: option `perfdbc_jobs`, and `perfdbc_joblock_<name>` while a step runs, autoload off | none | Yes |
 

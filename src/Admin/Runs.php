@@ -10,6 +10,7 @@ namespace Performant\DatabaseCleanup\Admin;
 use Performant\DatabaseCleanup\Core\Events;
 use Performant\DatabaseCleanup\Core\Jobs;
 use Performant\DatabaseCleanup\Count\Ticket;
+use Performant\DatabaseCleanup\Run\Reminder;
 
 /**
  * Rendering only: a running kind's progress and Cancel, and the table of the newest run lines. The script
@@ -72,6 +73,17 @@ final class Runs {
 			return '';
 		}
 		return '<button type="button" class="button perfdbc-cancel" data-kind="' . esc_attr( $key ) . '" hidden>' . esc_html__( 'Cancel', 'performant-database-cleanup' ) . '</button>';
+	}
+
+	/**
+	 * The backup reminder, always; the tick box only until the first run is accepted.
+	 */
+	public static function render_reminder(): void {
+		echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'Deleted trash cannot be brought back. Make a database backup first.', 'performant-database-cleanup' );
+		if ( ! Reminder::done() ) {
+			echo ' <label id="perfdbc-backup-label"><input type="checkbox" id="perfdbc-backup"> ' . esc_html__( 'I have a backup', 'performant-database-cleanup' ) . '</label>';
+		}
+		echo '</p></div>';
 	}
 
 	/**

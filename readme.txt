@@ -34,6 +34,7 @@ Open Tools → Database Cleanup, copy the diagnostics block at the bottom, and p
 == Changelog ==
 
 = 0.1.0 =
+* New backup reminder above the Clean up table. Before the first clean-up on a site you tick "I have a backup"; later runs show the reminder without the box. No backup is made.
 * New "When you delete this plugin" section with a Keep data tick box. Deleting the plugin removes all its data unless the box is ticked; deactivating stops a running clean-up and keeps the settings and log.
 * New Copy diagnostics block at the bottom of the screen and in Site Health → Info: versions, settings, counts and the last log lines, with no content of your site. Nothing is sent anywhere.
 * In development.

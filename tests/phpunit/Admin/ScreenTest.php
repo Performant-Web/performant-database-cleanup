@@ -181,7 +181,7 @@ class ScreenTest extends WP_UnitTestCase {
 		$html = $this->render();
 		$this->assertStringContainsString( '<h2>Clean up</h2>', $html );
 		$this->assertSame( 9, substr_count( $html, 'Not counted yet' ) );
-		$this->assertStringNotContainsString( 'Delete', $html );
+		$this->assertStringNotContainsString( 'perfdbc-delete', $html );
 	}
 
 	public function test_capped_count_reads_or_more() {

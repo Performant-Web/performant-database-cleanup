@@ -15,6 +15,7 @@ use Performant\DatabaseCleanup\Report\Autoload;
 use Performant\DatabaseCleanup\Report\Orphans;
 use Performant\DatabaseCleanup\Report\Tables;
 use Performant\DatabaseCleanup\Run\Cleaner;
+use Performant\DatabaseCleanup\Run\Reminder;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -71,6 +72,13 @@ final class Rest {
 				),
 			)
 		);
+		$kind_arg = array(
+			'kind' => array(
+				'type'     => 'string',
+				'required' => true,
+				'enum'     => Ticket::KEYS,
+			),
+		);
 		foreach ( array( 'run', 'cancel' ) as $route ) {
 			register_rest_route(
 				self::NAMESPACE,
@@ -79,13 +87,9 @@ final class Rest {
 					'methods'             => 'POST',
 					'callback'            => array( self::class, $route ),
 					'permission_callback' => array( self::class, 'can_manage' ),
-					'args'                => array(
-						'kind' => array(
-							'type'     => 'string',
-							'required' => true,
-							'enum'     => Ticket::KEYS,
-						),
-					),
+					'args'                => 'run' === $route
+						? $kind_arg + array( 'backup_confirmed' => array( 'type' => 'boolean' ) )
+						: $kind_arg,
 				)
 			);
 		}
@@ -115,8 +119,18 @@ final class Rest {
 		if ( is_wp_error( $ticket ) ) {
 			return $ticket;
 		}
-		if ( self::is_running( $key ) || ! Cleaner::start( $ticket ) ) {
+		if ( self::is_running( $key ) ) {
 			return new \WP_Error( 'perfdbc_already_running', 'A clean-up of this kind is already running.', array( 'status' => 409 ) );
+		}
+		$first = ! Reminder::done();
+		if ( $first && true !== $request['backup_confirmed'] ) {
+			return new \WP_Error( 'perfdbc_backup_needed', 'Tick “I have a backup” first.', array( 'status' => 400 ) );
+		}
+		if ( ! Cleaner::start( $ticket ) ) {
+			return new \WP_Error( 'perfdbc_already_running', 'A clean-up of this kind is already running.', array( 'status' => 409 ) );
+		}
+		if ( $first ) {
+			Reminder::mark_done();
 		}
 		return new WP_REST_Response(
 			array(

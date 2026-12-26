@@ -184,6 +184,7 @@ final class Screen {
 
 		echo '<h2>' . esc_html__( 'Clean up', 'performant-database-cleanup' ) . '</h2>';
 		echo '<p>' . esc_html__( 'Counting deletes nothing. Each count is kept for 15 minutes.', 'performant-database-cleanup' ) . '</p>';
+		Runs::render_reminder();
 		$jobs = Runs::jobs();
 		echo '<noscript><p>' . esc_html__( 'Counting needs JavaScript.', 'performant-database-cleanup' ) . '</p></noscript>';
 		echo '<table class="widefat striped" id="perfdbc-cleanup"><tbody>';
