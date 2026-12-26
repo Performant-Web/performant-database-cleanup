@@ -53,7 +53,11 @@ final class Runs {
 		$progress = is_array( $state['progress'] ?? null ) ? $state['progress'] : array();
 		$done     = (int) ( $progress['done'] ?? 0 );
 		$total    = (int) ( $progress['total'] ?? 0 );
-		$text     = sprintf(
+		if ( 0 === $total ) {
+			$text = __( 'Starting…', 'performant-database-cleanup' );
+			return '<div class="perfdbc-run"><span>' . esc_html( $text ) . '</span> <progress aria-label="' . esc_attr( $text ) . '"></progress></div>';
+		}
+		$text = sprintf(
 			/* translators: 1: rows removed so far, 2: rows to remove. */
 			__( 'Removing… %1$s of %2$s', 'performant-database-cleanup' ),
 			number_format_i18n( $done ),

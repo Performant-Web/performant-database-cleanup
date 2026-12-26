@@ -48,6 +48,15 @@ class RunsTest extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '/class="button perfdbc-cancel" data-kind="trashed_posts"[^>]*>Cancel</', $html );
 	}
 
+	public function test_pending_job_with_no_total_says_starting() {
+		Jobs::start( 'clean_trashed_posts' );
+		$html = $this->render();
+
+		$this->assertStringContainsString( 'Starting…', $html );
+		$this->assertStringNotContainsString( '0 of 0', $html );
+		$this->assertDoesNotMatchRegularExpression( '/<progress [^>]*value=/', $html );
+	}
+
 	public function test_reminder_always_and_box_until_done() {
 		delete_option( 'perfdbc_settings' );
 		$html = $this->render();
