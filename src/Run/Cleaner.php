@@ -48,9 +48,10 @@ final class Cleaner {
 	 * Start a run from a ticket that Ticket::check() returned.
 	 *
 	 * @param array<string, mixed> $ticket The ticket.
+	 * @param bool                 $schedule False when a network driver steps the job (see Jobs::start()).
 	 * @return bool False when that kind is already running.
 	 */
-	public static function start( array $ticket ): bool {
+	public static function start( array $ticket, bool $schedule = true ): bool {
 		$key     = (string) $ticket['kind'];
 		$started = Jobs::start(
 			self::job( $key ),
@@ -59,7 +60,8 @@ final class Cleaner {
 				'number' => (int) $ticket['number'],
 				'cutoff' => (int) $ticket['cutoff'],
 				'user'   => (int) $ticket['user'],
-			)
+			),
+			$schedule
 		);
 		if ( $started ) {
 			Ticket::consume( $key );

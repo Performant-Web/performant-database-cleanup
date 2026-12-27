@@ -1,0 +1,175 @@
+<?php
+/**
+ * A site call touches that site only (SPEC §8 F8, §12; PRINCIPLES P1, P2).
+ *
+ * @package Performant\DatabaseCleanup
+ */
+
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Tests read the database directly.
+
+namespace Performant\DatabaseCleanup\Tests\Network;
+
+use Performant\DatabaseCleanup\Core\Events;
+use Performant\DatabaseCleanup\Count\Ticket;
+use Performant\DatabaseCleanup\Network\Sites;
+use Performant\DatabaseCleanup\Tests\Run\RunTestCase;
+
+/**
+ * Covers Sites against the rule that a request never touches two sites.
+ */
+class NetworkIsolationTest extends RunTestCase {
+
+	/**
+	 * Site A.
+	 *
+	 * @var int
+	 */
+	private int $site_a = 0;
+	/**
+	 * Site B.
+	 *
+	 * @var int
+	 */
+	private int $site_b = 0;
+	/**
+	 * A super administrator.
+	 *
+	 * @var int
+	 */
+	private int $super = 0;
+
+	public function set_up(): void {
+		parent::set_up();
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only; the multisite PHPUnit run covers it.' );
+		}
+		$this->site_a = self::factory()->blog->create();
+		$this->site_b = self::factory()->blog->create();
+		$this->super  = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		grant_super_admin( $this->super );
+		foreach ( array( $this->site_a, $this->site_b ) as $site ) {
+			$this->seed( $site );
+		}
+	}
+
+	/**
+	 * Old auto-drafts, trashed posts, spam comments and an expired transient on a site.
+	 *
+	 * @param int $site Site id.
+	 */
+	private function seed( int $site ): void {
+		switch_to_blog( $site );
+		$this->auto_drafts( 3 );
+		$old   = gmdate( 'Y-m-d H:i:s', time() - 90 * DAY_IN_SECONDS );
+		$trash = self::factory()->post->create(
+			array(
+				'post_date'   => $old,
+				'post_status' => 'publish',
+			)
+		);
+		wp_trash_post( $trash );
+		self::factory()->comment->create(
+			array(
+				'comment_approved' => 'spam',
+				'comment_date_gmt' => $old,
+				'comment_date'     => $old,
+				'comment_post_ID'  => $trash,
+			)
+		);
+		set_transient( 'perfdbc_iso', 'x', 60 );
+		update_option( '_transient_timeout_perfdbc_iso', time() - 3600 );
+		restore_current_blog();
+	}
+
+	/**
+	 * Row counts of every table of a site and of every global table.
+	 *
+	 * @param int $site Site id.
+	 * @return array<string, int>
+	 */
+	private function rows( int $site ): array {
+		global $wpdb;
+		$tables = array_merge( array_values( $wpdb->tables( 'blog', true, $site ) ), array_values( $wpdb->tables( 'global' ) ) );
+		$rows   = array();
+		foreach ( $tables as $table ) {
+			$rows[ $table ] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$table}`" );
+		}
+		return $rows;
+	}
+
+	/**
+	 * Events logged on a site.
+	 *
+	 * @param int $site Site id.
+	 */
+	private function events( int $site ): int {
+		switch_to_blog( $site );
+		$n = count( (array) get_option( Events::OPTION, array() ) );
+		restore_current_blog();
+		return $n;
+	}
+
+	public function test_counting_and_running_every_kind_on_a_leaves_b_alone(): void {
+		$sites  = new Sites();
+		$start  = get_current_blog_id();
+		$b_rows = $this->rows( $this->site_b );
+		$main   = $this->events( $start );
+		$b_log  = $this->events( $this->site_b );
+		$a_log  = $this->events( $this->site_a );
+
+		foreach ( Ticket::KEYS as $kind ) {
+			$this->assertIsArray( $sites->count( $this->site_a, $kind, $this->super ) );
+			$this->assertSame( $start, get_current_blog_id() );
+			$this->assertTrue( $sites->start( $this->site_a, $kind, $this->super ) );
+			$this->assertSame( $start, get_current_blog_id() );
+			$steps = 0;
+			while ( $steps++ < 50 && true === $sites->step( $this->site_a, $kind, microtime( true ) + 20 ) ) {
+				$this->assertSame( $start, get_current_blog_id() );
+			}
+			$this->assertSame( $start, get_current_blog_id() );
+		}
+
+		$this->assertSame( $b_rows, $this->rows( $this->site_b ) );
+		$this->assertSame( $a_log + count( Ticket::KEYS ), $this->events( $this->site_a ) );
+		$this->assertSame( $b_log, $this->events( $this->site_b ) );
+		$this->assertSame( $main, $this->events( $start ) );
+	}
+
+	public function test_the_site_is_restored_when_a_batch_throws(): void {
+		$sites = new Sites();
+		$start = get_current_blog_id();
+		$sites->count( $this->site_a, 'auto_drafts', $this->super );
+		$sites->start( $this->site_a, 'auto_drafts', $this->super );
+		$thrower = static function (): void {
+			throw new \RuntimeException( 'boom' );
+		};
+		add_action( 'before_delete_post', $thrower );
+		$sites->step( $this->site_a, 'auto_drafts', microtime( true ) + 20 );
+		remove_action( 'before_delete_post', $thrower );
+		$this->assertSame( $start, get_current_blog_id() );
+		$this->assertFalse( ms_is_switched() );
+	}
+
+	public function test_unknown_and_deleted_sites_switch_nothing(): void {
+		$sites = new Sites();
+		$start = get_current_blog_id();
+		$gone  = self::factory()->blog->create();
+		update_blog_status( $gone, 'deleted', 1 );
+		foreach ( array( 999999, $gone ) as $id ) {
+			$result = $sites->count( $id, 'auto_drafts', $this->super );
+			$this->assertWPError( $result );
+			$this->assertSame( 'perfdbc_no_site', $result->get_error_code() );
+			$this->assertSame( 404, $result->get_error_data()['status'] );
+		}
+		$this->assertSame( $start, get_current_blog_id() );
+	}
+
+	public function test_a_call_made_while_switched_is_refused(): void {
+		$this->setExpectedIncorrectUsage( 'Performant\DatabaseCleanup\Network\Sites::in_site' );
+		switch_to_blog( $this->site_b );
+		$result = ( new Sites() )->count( $this->site_a, 'auto_drafts', $this->super );
+		restore_current_blog();
+		$this->assertWPError( $result );
+		$this->assertSame( 'perfdbc_switched', $result->get_error_code() );
+	}
+}

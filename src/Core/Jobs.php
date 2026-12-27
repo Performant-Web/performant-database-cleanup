@@ -49,7 +49,7 @@ final class Jobs {
 		add_action(
 			self::HOOK . $name,
 			static function () use ( $name ): void {
-				self::run_step( $name );
+				self::run_step( $name, true );
 			}
 		);
 	}
@@ -59,15 +59,18 @@ final class Jobs {
 	 *
 	 * @param string               $name     Job name.
 	 * @param array<string, mixed> $job_args Args the callback receives.
+	 * @param bool                 $schedule False for a job a network driver steps by hand: same pending state,
+	 *                                       marked `driver => network`, no step scheduled.
 	 * @return bool False when the job is already pending or running.
 	 */
-	public static function start( string $name, array $job_args = array() ): bool {
-		if ( self::is_scheduled( $name ) || self::lock_is_fresh( $name ) ) {
+	public static function start( string $name, array $job_args = array(), bool $schedule = true ): bool {
+		if ( self::is_scheduled( $name ) || self::lock_is_fresh( $name ) || self::is_network_driven( $name ) ) {
 			return false;
 		}
 		self::update(
 			$name,
 			array(
+				'driver'     => $schedule ? null : 'network',
 				'state'      => 'pending',
 				'args'       => $job_args,
 				'progress'   => null,
@@ -76,8 +79,22 @@ final class Jobs {
 				'started_at' => time(),
 			)
 		);
-		self::schedule( $name );
+		if ( $schedule ) {
+			self::schedule( $name );
+		}
 		return true;
+	}
+
+	/**
+	 * Run one step of a registered job in the current site, under the same lock as a scheduled step.
+	 * Never schedules a next step.
+	 *
+	 * @param string     $name     Job name.
+	 * @param float|null $deadline Unix time with microseconds to stop at; default is now + the job's time limit.
+	 * @return bool|null True when more remains, false when the job ended, null when the lock was held.
+	 */
+	public static function step( string $name, ?float $deadline = null ): ?bool {
+		return self::run_step( $name, false, $deadline );
 	}
 
 	/**
@@ -166,7 +183,7 @@ final class Jobs {
 	public static function status( string $name ): array {
 		$state = self::state( $name );
 		return array(
-			'running'    => self::is_scheduled( $name ) || self::lock_is_fresh( $name ),
+			'running'    => self::is_scheduled( $name ) || self::lock_is_fresh( $name ) || self::is_network_driven( $name ),
 			'runner'     => self::runner(),
 			'args'       => $state['args'] ?? array(),
 			'progress'   => $state['progress'] ?? null,
@@ -207,25 +224,32 @@ final class Jobs {
 	}
 
 	/**
-	 * One step: take the lock, call the callback, schedule the next step when it wants more.
+	 * One step: take the lock, call the callback, schedule the next step when it wants more and `$schedule` is set.
 	 *
-	 * @param string $name Job name.
+	 * @param string     $name     Job name.
+	 * @param bool       $schedule Whether to schedule the next step.
+	 * @param float|null $deadline Unix time with microseconds to stop at; null for now + the time limit.
+	 * @return bool|null True when more remains, false when the job ended, null when no step ran.
 	 */
-	private static function run_step( string $name ): void {
+	private static function run_step( string $name, bool $schedule, ?float $deadline = null ): ?bool {
 		$job = self::$jobs[ $name ] ?? null;
 		if ( null === $job || ! self::take_lock( $name, (int) $job['time_limit'] ) ) {
-			return;
+			return null;
 		}
+		$more = false;
 		try {
 			self::update( $name, array( 'state' => 'running' ) );
 			$state = self::state( $name );
-			$more  = (bool) call_user_func( $job['callback'], (array) ( $state['args'] ?? array() ), microtime( true ) + (int) $job['time_limit'] );
+			$more  = (bool) call_user_func( $job['callback'], (array) ( $state['args'] ?? array() ), $deadline ?? microtime( true ) + (int) $job['time_limit'] );
 			if ( $more ) {
-				self::schedule( $name );
+				if ( $schedule ) {
+					self::schedule( $name );
+				}
 			} else {
 				self::update( $name, array( 'state' => 'idle' ) );
 			}
 		} catch ( Throwable $e ) {
+			$more = false;
 			self::update(
 				$name,
 				array(
@@ -239,6 +263,17 @@ final class Jobs {
 		} finally {
 			delete_option( self::LOCK . $name );
 		}
+		return $more;
+	}
+
+	/**
+	 * Whether a job started with `$schedule = false` is still pending or running.
+	 *
+	 * @param string $name Job name.
+	 */
+	private static function is_network_driven( string $name ): bool {
+		$state = self::state( $name );
+		return 'network' === ( $state['driver'] ?? null ) && in_array( $state['state'] ?? '', array( 'pending', 'running' ), true );
 	}
 
 	/**
