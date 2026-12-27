@@ -1,0 +1,281 @@
+<?php
+/**
+ * Network overview: one page of sites, read only (SPEC §8 F7, §10).
+ *
+ * @package Performant\DatabaseCleanup
+ */
+
+// phpcs:disable WordPress.DB.DirectDatabaseQuery -- Tests read the database directly.
+
+namespace Performant\DatabaseCleanup\Tests\Network;
+
+use Performant\DatabaseCleanup\Core\Events;
+use Performant\DatabaseCleanup\Core\Jobs;
+use Performant\DatabaseCleanup\Count\Ticket;
+use Performant\DatabaseCleanup\Network\Overview;
+use WP_UnitTestCase;
+
+/**
+ * Covers Overview::page().
+ */
+class NetworkOverviewTest extends WP_UnitTestCase {
+
+	/**
+	 * Ids of the sites created for a test.
+	 *
+	 * @var int[]
+	 */
+	private array $blogs = array();
+
+	public function set_up(): void {
+		parent::set_up();
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only; the multisite PHPUnit run covers it.' );
+		}
+	}
+
+	/**
+	 * Create sites so the network has 30 live ones.
+	 */
+	private function make_sites(): void {
+		$have = (int) get_sites(
+			array(
+				'count'   => true,
+				'deleted' => 0,
+			)
+		);
+		for ( $i = $have; $i < 30; $i++ ) {
+			$this->blogs[] = self::factory()->blog->create();
+		}
+	}
+
+	/**
+	 * Write an option on a site without switching sites in the code under test.
+	 *
+	 * @param int    $blog  Site id.
+	 * @param string $name  Option.
+	 * @param mixed  $value Value.
+	 */
+	private function put( int $blog, string $name, $value ): void {
+		switch_to_blog( $blog );
+		update_option( $name, $value, false );
+		restore_current_blog();
+	}
+
+	/**
+	 * A stored count entry.
+	 *
+	 * @param int $number Number.
+	 * @param int $at     Time.
+	 * @return array<string, mixed>
+	 */
+	private function stored_count( int $number, int $at ): array {
+		return array(
+			'number' => $number,
+			'bytes'  => null,
+			'capped' => false,
+			'at'     => $at,
+		);
+	}
+
+	/**
+	 * A run line of the revisions kind, as Events stores it.
+	 *
+	 * @param int    $time   Time.
+	 * @param string $result Result.
+	 * @return array<string, mixed>
+	 */
+	private function run_entry( int $time, string $result ): array {
+		return array(
+			'time'    => $time,
+			'kind'    => 'event',
+			'type'    => 'run',
+			'message' => 'run',
+			'data'    => array(
+				'kind'   => 'revisions',
+				'result' => $result,
+			),
+		);
+	}
+
+	/**
+	 * Row of a site in a page.
+	 *
+	 * @param array $page Page.
+	 * @param int   $id   Site id.
+	 */
+	private function row( array $page, int $id ): array {
+		foreach ( $page['sites'] as $row ) {
+			if ( $row['id'] === $id ) {
+				return $row;
+			}
+		}
+		$this->fail( 'Site not on the page.' );
+	}
+
+	public function test_pages_of_twenty_ordered_by_id() {
+		$this->make_sites();
+		$first  = ( new Overview() )->page( 1 );
+		$second = ( new Overview() )->page( 2 );
+
+		$this->assertCount( 20, $first['sites'] );
+		$this->assertCount( 10, $second['sites'] );
+		$this->assertSame( 30, $first['total'] );
+		$this->assertSame( 2, $first['pages'] );
+		$ids    = array_column( array_merge( $first['sites'], $second['sites'] ), 'id' );
+		$sorted = $ids;
+		sort( $sorted );
+		$this->assertSame( $sorted, $ids );
+	}
+
+	public function test_sizes_come_from_one_information_schema_query_and_queries_stay_low() {
+		$this->make_sites();
+		$seen = 0;
+		$all  = 0;
+		$cb   = static function ( $query ) use ( &$seen, &$all ) {
+			++$all;
+			if ( false !== stripos( $query, 'information_schema' ) ) {
+				++$seen;
+			}
+			return $query;
+		};
+		add_filter( 'query', $cb );
+		$page = ( new Overview() )->page( 1 );
+		remove_filter( 'query', $cb );
+
+		$this->assertSame( 1, $seen );
+		$this->assertLessThanOrEqual( 6 + 20, $all );
+		$this->assertTrue( $page['sizes_known'] );
+		$this->assertIsFloat( $page['sites'][0]['size_mb'] );
+	}
+
+	public function test_stored_counts_job_state_and_failures() {
+		$this->make_sites();
+		$running = $this->blogs[0];
+		$failed  = $this->blogs[1];
+		$plain   = $this->blogs[2];
+
+		$this->put( $running, Ticket::COUNTS_OPTION, array( 'revisions' => $this->stored_count( 7, 123 ) ) );
+		$this->put( $running, Jobs::OPTION, array( 'clean_revisions' => array( 'state' => 'running' ) ) );
+		$this->put(
+			$failed,
+			Events::OPTION,
+			array(
+				$this->run_entry( 100, 'done' ),
+				$this->run_entry( 200, 'failed' ),
+			)
+		);
+
+		$page = ( new Overview() )->page( 1 );
+		$a    = $this->row( $page, $running );
+		$this->assertSame(
+			array(
+				'number' => 7,
+				'capped' => false,
+				'at'     => 123,
+			),
+			$a['counts']['revisions']
+		);
+		$this->assertNull( $a['counts']['auto_drafts'] );
+		$this->assertSame( 'running', $a['state'] );
+		$this->assertSame( 'revisions', $a['kind'] );
+		$this->assertTrue( $page['has_counts'] );
+
+		$b = $this->row( $page, $failed );
+		$this->assertSame( 'failed', $b['state'] );
+		$this->assertSame( 'revisions', $b['kind'] );
+
+		$c = $this->row( $page, $plain );
+		$this->assertSame( 'idle', $c['state'] );
+		$this->assertSame( array( null ), array_values( array_unique( $c['counts'], SORT_REGULAR ) ) );
+	}
+
+	public function test_main_site_row_holds_no_network_table() {
+		global $wpdb;
+		$this->make_sites();
+		$page = ( new Overview() )->page( 1 );
+		$main = $this->row( $page, 1 );
+
+		$bytes = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT SUM(DATA_LENGTH + INDEX_LENGTH) FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME IN ( %s, %s )',
+				DB_NAME,
+				$wpdb->users,
+				$wpdb->usermeta
+			)
+		);
+		$all   = (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT SUM(DATA_LENGTH + INDEX_LENGTH) FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME LIKE %s',
+				DB_NAME,
+				$wpdb->esc_like( $wpdb->base_prefix ) . '%'
+			)
+		);
+		$this->assertGreaterThan( 0, $bytes );
+		$this->assertLessThan( ( $all - $bytes ) / MB_IN_BYTES, $main['size_mb'] + 0.0001 );
+	}
+
+	public function test_a_deleted_site_is_not_listed() {
+		$this->make_sites();
+		$gone = self::factory()->blog->create();
+		update_blog_status( $gone, 'deleted', 1 );
+		$page = ( new Overview() )->page( 2 );
+		$ids  = array_column( $page['sites'], 'id' );
+		$this->assertNotContains( $gone, $ids );
+		$this->assertSame( 30, ( new Overview() )->page( 1 )['total'] );
+	}
+
+	public function test_without_information_schema_sizes_are_null_and_counts_remain() {
+		$this->make_sites();
+		$this->put( $this->blogs[0], Ticket::COUNTS_OPTION, array( 'revisions' => $this->stored_count( 3, 5 ) ) );
+		$cb   = static fn( $query ) => false !== stripos( $query, 'information_schema' ) ? 'SELECT * FROM perfdbc_no_such_table' : $query;
+		add_filter( 'query', $cb );
+		$page = ( new Overview() )->page( 1 );
+		remove_filter( 'query', $cb );
+
+		$this->assertFalse( $page['sizes_known'] );
+		$this->assertNull( $page['sites'][0]['size_mb'] );
+		$this->assertSame( 3, $this->row( $page, $this->blogs[0] )['counts']['revisions']['number'] );
+	}
+
+	public function test_it_writes_nothing() {
+		global $wpdb;
+		$this->make_sites();
+		$before = $this->option_rows();
+		$writes = 0;
+		$cb     = static function ( $query ) use ( &$writes ) {
+			if ( 1 === preg_match( '/^\s*(INSERT|UPDATE|DELETE|REPLACE)/i', $query ) ) {
+				++$writes;
+			}
+			return $query;
+		};
+		add_filter( 'query', $cb );
+		( new Overview() )->page( 1 );
+		remove_filter( 'query', $cb );
+
+		$this->assertSame( 0, $writes );
+		$this->assertSame( $before, $this->option_rows() );
+		$this->assertSame( 0, (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '%perfdbc_ticket_%'" ) );
+	}
+
+	/**
+	 * Row counts of every options table in the network.
+	 *
+	 * @return array<string, int>
+	 */
+	private function option_rows(): array {
+		global $wpdb;
+		$out = array();
+		$ids = get_sites(
+			array(
+				'fields' => 'ids',
+				'number' => 0,
+			)
+		);
+		foreach ( $ids as $id ) {
+			$table         = $wpdb->get_blog_prefix( $id ) . 'options';
+			$out[ $table ] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		}
+		return $out;
+	}
+}
