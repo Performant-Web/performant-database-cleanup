@@ -200,23 +200,26 @@ class NetworkOverviewTest extends WP_UnitTestCase {
 		$page = ( new Overview() )->page( 1 );
 		$main = $this->row( $page, 1 );
 
-		$bytes = (int) $wpdb->get_var(
+		$base   = $wpdb->base_prefix;
+		$global = $wpdb->tables( 'global' );
+		$rows   = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT SUM(DATA_LENGTH + INDEX_LENGTH) FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME IN ( %s, %s )',
+				'SELECT TABLE_NAME, DATA_LENGTH + INDEX_LENGTH AS bytes FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME LIKE %s',
 				DB_NAME,
-				$wpdb->users,
-				$wpdb->usermeta
-			)
+				$wpdb->esc_like( $base ) . '%'
+			),
+			ARRAY_A
 		);
-		$all   = (int) $wpdb->get_var(
-			$wpdb->prepare(
-				'SELECT SUM(DATA_LENGTH + INDEX_LENGTH) FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME LIKE %s',
-				DB_NAME,
-				$wpdb->esc_like( $wpdb->base_prefix ) . '%'
-			)
-		);
+		$bytes  = 0;
+		foreach ( $rows as $row ) {
+			$name = $row['TABLE_NAME'];
+			if ( in_array( $name, $global, true ) || 1 === preg_match( '/^' . preg_quote( $base, '/' ) . '[0-9]+_/', $name ) ) {
+				continue;
+			}
+			$bytes += (int) $row['bytes'];
+		}
 		$this->assertGreaterThan( 0, $bytes );
-		$this->assertLessThan( ( $all - $bytes ) / MB_IN_BYTES, $main['size_mb'] + 0.0001 );
+		$this->assertEqualsWithDelta( $bytes / MB_IN_BYTES, $main['size_mb'], 0.051 );
 	}
 
 	public function test_a_deleted_site_is_not_listed() {
