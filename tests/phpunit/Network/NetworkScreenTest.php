@@ -61,6 +61,16 @@ class NetworkScreenTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'secret-site', $html );
 	}
 
+	public function test_render_prints_the_reminder_and_the_controls() {
+		ob_start();
+		NetworkScreen::render();
+		$html = (string) ob_get_clean();
+		$this->assertStringContainsString( 'Deleted trash cannot be brought back. Make a database backup first.', $html );
+		$this->assertStringContainsString( 'Count all sites', $html );
+		$this->assertMatchesRegularExpression( '/<button[^>]*id="perfdbc-network-cancel"[^>]* hidden>/', $html );
+		$this->assertMatchesRegularExpression( '/<button[^>]*id="perfdbc-delete-all"[^>]* hidden>/', $html );
+	}
+
 	public function test_script_only_on_our_page() {
 		NetworkScreen::enqueue( 'index.php' );
 		NetworkScreen::enqueue( 'settings_page_other' );

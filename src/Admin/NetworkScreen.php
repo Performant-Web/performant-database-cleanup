@@ -62,6 +62,19 @@ final class NetworkScreen {
 	}
 
 	/**
+	 * The buttons above the table. network.js shows the hidden ones when they apply; no site data here.
+	 */
+	private static function render_controls(): void {
+		echo '<p id="perfdbc-network-reminder"><strong>' . esc_html__( 'Deleted trash cannot be brought back. Make a database backup first.', 'performant-database-cleanup' ) . '</strong></p>';
+		echo '<p id="perfdbc-network-backup" hidden><label><input type="checkbox" id="perfdbc-network-backup-box"> ' . esc_html__( 'I have a backup', 'performant-database-cleanup' ) . '</label> <span id="perfdbc-network-backup-error" class="perfdbc-error" role="alert"></span></p>';
+		echo '<p class="perfdbc-network-actions">';
+		echo '<button type="button" class="button button-primary" id="perfdbc-count-all">' . esc_html__( 'Count all sites', 'performant-database-cleanup' ) . '</button> ';
+		echo '<button type="button" class="button" id="perfdbc-delete-all" hidden>' . esc_html__( 'Delete all counted', 'performant-database-cleanup' ) . '</button> ';
+		echo '<button type="button" class="button" id="perfdbc-network-cancel" hidden>' . esc_html__( 'Cancel', 'performant-database-cleanup' ) . '</button>';
+		echo '</p><p id="perfdbc-network-progress" aria-live="off"></p><div id="perfdbc-network-result"></div>';
+	}
+
+	/**
 	 * Print the page shell: no site data.
 	 */
 	public static function render(): void {
@@ -70,6 +83,7 @@ final class NetworkScreen {
 		}
 		echo '<div class="wrap"><h1>' . esc_html__( 'Database Cleanup', 'performant-database-cleanup' ) . '</h1>';
 		echo '<div id="perfdbc-network-notes"></div>';
+		self::render_controls();
 		echo '<div class="tablenav top"><div class="tablenav-pages" id="perfdbc-network-pages"></div></div>';
 		echo '<table class="widefat striped" id="perfdbc-network"><thead><tr>';
 		$heads = array( __( 'Site', 'performant-database-cleanup' ), __( 'Size (MB)', 'performant-database-cleanup' ) );
