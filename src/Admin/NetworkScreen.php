@@ -54,10 +54,7 @@ final class NetworkScreen {
 		}
 		wp_enqueue_script( 'perfdbc-network', plugins_url( 'assets/js/network.js', PERFDBC_FILE ), array( 'wp-api-fetch', 'wp-i18n', 'wp-a11y' ), PERFDBC_VERSION, true );
 		wp_set_script_translations( 'perfdbc-network', 'performant-database-cleanup' );
-		$labels = array();
-		foreach ( Ticket::kinds() as $key => $kind ) {
-			$labels[ $key ] = $kind->label();
-		}
+		$labels = Ticket::labels();
 		wp_add_inline_script( 'perfdbc-network', 'window.perfdbcNetwork = ' . wp_json_encode( array( 'labels' => $labels ) ) . ';', 'before' );
 	}
 
@@ -87,8 +84,8 @@ final class NetworkScreen {
 		echo '<div class="tablenav top"><div class="tablenav-pages" id="perfdbc-network-pages"></div></div>';
 		echo '<table class="widefat striped" id="perfdbc-network"><thead><tr>';
 		$heads = array( __( 'Site', 'performant-database-cleanup' ), __( 'Size (MB)', 'performant-database-cleanup' ) );
-		foreach ( Ticket::kinds() as $kind ) {
-			$heads[] = $kind->label();
+		foreach ( Ticket::labels() as $label ) {
+			$heads[] = $label;
 		}
 		$heads[] = __( 'State', 'performant-database-cleanup' );
 		foreach ( $heads as $head ) {

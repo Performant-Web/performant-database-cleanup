@@ -35,8 +35,32 @@ class Ticket {
 	 * @return array<string, Kind>
 	 */
 	public static function kinds(): array {
+		return self::build( Revisions::from_settings() );
+	}
+
+	/**
+	 * Key => label for the six kinds, without reading perfdbc_settings (the labels do not depend on it), so the
+	 * network screen costs no query of its own (SPEC §10). Honours `perfdbc_kinds` like kinds().
+	 *
+	 * @return array<string, string>
+	 */
+	public static function labels(): array {
+		$labels = array();
+		foreach ( self::build( new Revisions( Revisions::DEFAULT_DAYS, Revisions::DEFAULT_KEEP ) ) as $key => $kind ) {
+			$labels[ $key ] = $kind->label();
+		}
+		return $labels;
+	}
+
+	/**
+	 * The closed list, filtered.
+	 *
+	 * @param Revisions $revisions The revisions kind to use.
+	 * @return array<string, Kind>
+	 */
+	private static function build( Revisions $revisions ): array {
 		$own = array(
-			'revisions'          => Revisions::from_settings(),
+			'revisions'          => $revisions,
 			'auto_drafts'        => new AutoDrafts(),
 			'trashed_posts'      => new TrashedPosts(),
 			'expired_transients' => new ExpiredTransients(),
