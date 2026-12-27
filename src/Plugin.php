@@ -8,6 +8,7 @@
 namespace Performant\DatabaseCleanup;
 
 use Performant\DatabaseCleanup\Admin\NetworkRest;
+use Performant\DatabaseCleanup\Admin\NetworkScreen;
 use Performant\DatabaseCleanup\Admin\Rest;
 use Performant\DatabaseCleanup\Admin\Screen;
 use Performant\DatabaseCleanup\Core\Diagnostics;
@@ -37,6 +38,9 @@ final class Plugin {
 		Screen::hook();
 		Rest::hook();
 		NetworkRest::hook();
+		if ( is_multisite() ) {
+			NetworkScreen::hook();
+		}
 		Cleaner::hook();
 		Diagnostics::hook();
 
