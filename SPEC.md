@@ -68,6 +68,8 @@ Read on 2026-12-25 from the WordPress.org plugin API and the review pages; no pl
 | Delete "orphaned" options and tables of inactive plugins | not doing: this is how sites were broken (P1, P2) | §7 |
 | Optimise tables (`OPTIMIZE TABLE`) | not doing: it locks tables and frees little on InnoDB (P4) | §7 |
 | Scheduled clean-ups | later; never in v0.1 | §7 |
+| **v0.2:** See every site of a network in one place | v0.2: read-only overview from the network admin | F7 |
+| **v0.2:** Clean the sites of a network without opening each one | v0.2: network-wide runs, one site at a time, each from its own count | F8 |
 
 ## 5. Search keywords
 
@@ -115,6 +117,17 @@ What v0.1 does, all of it free.
 - **A backup:** none is made. A reminder is shown before the first real run (F4).
 - **A settings page:** the two settings (revisions age and number kept) sit beside the count button.
 
+### 7a. Scope of v0.2
+
+**v0.2** is the second version, written from what §4, §7 and §11 mark **later**. It adds network-wide work only; the v0.1 text above is unchanged. All of it is free. Every later item not listed here needs a decision first and is not specified (see the PR that added this section, "Decisions for Mike").
+
+| Capability | In v0.2 |
+| --- | --- |
+| Network admin screen: one row per site with its table size, last counts and job state, read-only | yes (F7) |
+| Count and delete for the six F3 kinds on one chosen site from the network screen, and "Count all sites" and "Delete all counted" one site at a time | yes (F8) |
+
+**Not in v0.2 (later items held for a decision):** deleting orphaned meta, turning autoload off with an undo list, scheduled clean-ups, WooCommerce-specific clean-up. None is built, and Must never 1, 4 and 6 still hold in full.
+
 ## 8. User flows and acceptance criteria
 
 1. **F1 See the tables.** Tools → Database Cleanup opens on the report; nothing is changed by looking at it.
@@ -153,6 +166,23 @@ What v0.1 does, all of it free.
 6. **F6 Copy diagnostics.** One button on the screen and a block in Site Health → Info (CORE C8).
    - [ ] Given the button, then the block holds versions, the plugin's two settings, the six counts, the autoload total and the last 20 log lines, with no option values and no titles.
 
+7. **F7 (v0.2) See the network.** On a multisite network only: Network Admin → Settings → Database Cleanup, for super administrators. Nothing is changed by looking at it.
+   - [ ] Given a network of 30 sites, when the screen opens, then it lists 20 sites a page, each with the site's table size in MB (from one `information_schema` query for the network's tables, grouped by site prefix), the last counts per kind as stored by that site's own screen (or "not counted yet"), and the state of that site's job (idle, running, failed).
+   - [ ] Given a site that has never opened its own screen, then its row says "not counted yet" and no count is run on page load.
+   - [ ] Given a network with one site (or a single-site install), then the network menu item does not exist.
+   - [ ] Given a user who is a site administrator but not a super administrator, when opening the network screen or its REST routes, then access is refused.
+   - [ ] Empty state: given no site has a stored count, then the screen says "No counts yet. Press Count all sites." Error state: given no access to `information_schema`, then sizes show "unknown" and the counts still show. Loading state: each row shows a placeholder until the report answers.
+   - [ ] Given each row, then a link opens that site's own Tools → Database Cleanup screen.
+8. **F8 (v0.2) Count and clean from the network.** Same screen. Super administrators only; each site is handled alone.
+   - [ ] Given a row, when "Count" is pressed for a kind, then the count runs on that site only, capped as in F3, and the ticket is stored on that site (kind, number, cutoff, user, expiry as in §9).
+   - [ ] Given "Count all sites", then the sites of the current page are counted one at a time, one kind per request, never in one long query (Must never 5); the screen shows progress and "Cancel".
+   - [ ] Given a count on a site, when "Delete N items" is pressed for that site and kind, then the rules of F4 apply unchanged: a ticket under 15 minutes old, made by the same user, the reminder and the "I have a backup" tick box (once per network, stored per site as in F4), and at most N rows.
+   - [ ] Given "Delete all counted", then one job per site with a valid ticket is started, one site at a time (the next starts when the previous ends), each stopping at its own ticketed number; a site with no valid ticket is skipped and named in the result.
+   - [ ] Given a failure in one site's job, then that site is marked failed with the cause and a fix, and the others carry on.
+   - [ ] Given a run in progress and the super administrator leaves the screen, then it continues in the background and the screen shows each site's state when reopened; a second run of the same kind on the same site cannot start.
+   - [ ] Given the run on a site, then it deletes only that site's rows, through the same WordPress functions as F4 with that site current; no other site's rows or tables change, and no custom `DELETE` is written for posts or comments.
+   - [ ] Given a bad nonce or no super administrator capability, then nothing is counted or deleted. Each finished run writes one line to that site's own log (F5).
+
 ## 9. Design
 
 **Components** (CORE.md components excluded; they are used as named):
@@ -179,6 +209,10 @@ What v0.1 does, all of it free.
 | 14b | `Admin\KeepData` | The "Keep data" tick box at the bottom of the screen (a plain `admin-post.php` form, option `perfdbc_keep_data`) | 16 |
 | 15 | `Admin\Rest` | Routes below | 1, 2, 3, 11, 12 |
 | 16 | `Lifecycle` | Requirement check, activation, uninstall | C12 |
+| 17 | `Network\Overview` | **v0.2.** One page of sites: sizes from one `information_schema` query, each site's stored counts and job state (read only, no count run) | 1 |
+| 18 | `Network\Sites` | **v0.2.** Runs a count or a job in one site's context (switches to the site, calls components 4 to 12, switches back); queues sites one at a time | 4, 11, 12, C5 |
+| 19 | `Admin\NetworkScreen` | **v0.2.** The network screen (F7, F8): rows, buttons, progress, cancel | 17, 18 |
+| 20 | `Admin\NetworkRest` | **v0.2.** The network routes below | 17, 18 |
 
 **Data:**
 
@@ -203,7 +237,16 @@ No custom table of our own beyond what C5 and C6 use. The ticket holds the id of
 | `POST perfdbc/v1/cancel` | Stops the running job (F4) |
 | `GET perfdbc/v1/status` | Job progress and the log (F4, F5) |
 
-For developers: filters `perfdbc_batch_size` (can only lower it, never above 500), `perfdbc_kinds` (can only remove kinds; adding a kind is refused, Must never 1).
+**v0.2 routes** (network only; capability `manage_network_options`, nonce, JSON-schema args; the single-site routes above are unchanged):
+
+| Method and path | Does |
+| --- | --- |
+| `GET perfdbc/v1/network/overview` | `page`; one page of sites (F7) |
+| `POST perfdbc/v1/network/count` | `site`, `kind`; counts on that site and stores its ticket (F8) |
+| `POST perfdbc/v1/network/run` | `site`, `kind`, or `all` for the sites with a valid ticket; starts jobs one site at a time (F8) |
+| `POST perfdbc/v1/network/cancel` | Stops the running job and the queue (F8) |
+
+v0.2 stores no new data: counts, tickets, jobs and logs stay in each site's own options (the table above), and the network screen reads them. Uninstall (§14) is unchanged. For developers: filters `perfdbc_batch_size` (can only lower it, never above 500), `perfdbc_kinds` (can only remove kinds; adding a kind is refused, Must never 1).
 
 **Admin UI:** one submenu, Tools → Database Cleanup. The status header (green, amber or red with cause and fix), then four sections: the tables, autoload, clean-up (one row per kind with Count, the number, Delete, examples), and the log. Empty, loading and error states for each list. No dashboard widget, no admin-bar item, no notice outside the screen.
 
@@ -220,6 +263,7 @@ For developers: filters `perfdbc_batch_size` (can only lower it, never above 500
 | `src/Admin/Screen` | F1 to F6 | administrator |
 | `src/Admin/Rest` | F1 to F4 | administrator, editor (refused), subscriber (refused) |
 | `src/Lifecycle` | F6, §14 | administrator |
+| `src/Network/*`, `src/Admin/NetworkScreen`, `src/Admin/NetworkRest` | F7, F8 | super administrator; site administrator, editor and subscriber (refused) |
 
 ## 10. Performance budget
 
@@ -231,6 +275,9 @@ For developers: filters `perfdbc_batch_size` (can only lower it, never above 500
 | One count | one query per kind, capped at 100,000 rows (a `LIMIT` inside the count); ≤ 2 s on the large fixture (judged nightly) | PHPUnit for the query shape; nightly for time |
 | Tables report | one `information_schema` query | a test |
 | Autoload report | two queries (the total, the top 20) | a test |
+| **v0.2:** Network screen, opening | ≤ 6 queries for the page plus one stored-option read per listed site (20 a page); one `information_schema` query; no count query, no write, no switching of site for a count; assets only on that screen | a test counting queries on a 30-site fixture |
+| **v0.2:** Network count or run | one site at a time; each site obeys the count and batch budgets below; a request never touches two sites | PHPUnit |
+| **v0.2:** Any other screen, and the front end | +0 queries, +0 assets, as above | `FrontendBudgetTest` |
 | Background work | batches of ≤ 500 rows and ≤ 20 s; a memory guard stops a batch above 80% of `WP_MEMORY_LIMIT` and resumes | PHPUnit on the large fixture |
 
 ## 11. Compatibility
@@ -264,6 +311,19 @@ For developers: filters `perfdbc_batch_size` (can only lower it, never above 500
 | Security | PHPUnit `RestPermissionTest` | Every route refuses guests, subscribers and editors, and a missing nonce |
 | §14 | PHPUnit `LifecycleTest` | Deactivate keeps data; uninstall leaves no option, transient or event of ours (leftover scan) |
 
+**v0.2 tests:**
+
+| Pain # / flow # | Test (type, file) | Passes when |
+| --- | --- | --- |
+| F7 | PHPUnit (multisite) `NetworkOverviewTest` | One page of 20 sites; sizes from one query; stored counts shown; no count run; a single-site install has no network item |
+| F7, Security | PHPUnit (multisite) `NetworkPermissionTest` | The network screen and routes refuse site administrators, editors, subscribers, guests and a missing nonce |
+| F8, Must never 3 | PHPUnit (multisite) `NetworkTicketTest` | No ticket, an old ticket or another user's ticket on a site refuses that site's run; a run stops at the ticketed number |
+| F8, P1, P2 | PHPUnit (multisite) `NetworkIsolationTest` | A run on site A changes no row or table of site B or of the network tables; the site is switched back after every call, including after an error |
+| F8 | PHPUnit (multisite) `NetworkQueueTest` | "Delete all counted" runs one site at a time, skips sites without a ticket, carries on after a failed site |
+| F8, Must never 4 | PHPUnit `NoScheduleTest` (extended) | The network queue schedules nothing except the steps of a job started from a button |
+| F7, F8 | Playwright `network.spec` | The network screen lists sites, counts one and deletes it after the count |
+| §10 | PHPUnit `NetworkBudgetTest` | The opening query count holds on 30 sites |
+
 Edge cases to test: no revisions at all; a post with exactly M revisions; a revision whose parent is in the trash; an auto-draft that is the only content a user has; a persistent object cache; an options table of 500,000 rows (autoload query shape); a database user without access to `information_schema` (the report says so and still shows counts); multisite subsite; a run that matches more rows than the ticket; two administrators pressing the buttons at once; a theme or plugin that hooks `before_delete_post` and fails.
 
 ## 13. Privacy, security and outside connections
@@ -286,6 +346,9 @@ Edge cases to test: no revisions at all; a post with exactly M revisions; a revi
 3. Which post types the kinds act on (§11). Resolved by the developer against the current WordPress release; the planner records it in the issue's Decisions block.
 4. The free and paid split of the competitors above, beyond their review text, was not read (the drafting run had no network). Resolved by the planner before the issues are cut, by reading each plugin's page.
 5. How long a 500-row batch takes on cheap hosting. Resolved by the ci repo's large-fixture test; the budget in §10 is checked there.
+6. **v0.2:** Whether a Site Health block or Copy diagnostics (F6) should also carry a network summary. Not read from any source; the planner asks Mike before an issue is cut.
+7. **v0.2:** The best way to list the network's tables by site (`information_schema` grouped by the `{prefix}{blog_id}_` prefix) on a network of thousands of sites, and the page size. Resolved by the developer with a test on a large fixture; 20 is the starting figure.
+8. **v0.2:** Whether the backup reminder of F4 is asked once for the network or once per site. F8 says per site as stored; confirm before building.
 
 ## 16. Sources
 
