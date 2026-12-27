@@ -135,19 +135,67 @@ class NetworkIsolationTest extends RunTestCase {
 		$this->assertSame( $main, $this->events( $start ) );
 	}
 
+	/**
+	 * The newest log entry of a kind and type on a site.
+	 *
+	 * @param int    $site Site id.
+	 * @param string $kind `event` or `failure`.
+	 * @param string $type Type or source, e.g. `run`.
+	 * @return array<string, mixed>|null
+	 */
+	private function newest( int $site, string $kind, string $type ): ?array {
+		switch_to_blog( $site );
+		$matches = array_values(
+			array_filter(
+				Events::recent( 50 ),
+				static fn( array $e ): bool => $kind === $e['kind'] && $type === $e['type']
+			)
+		);
+		restore_current_blog();
+		return $matches[0] ?? null;
+	}
+
+	/**
+	 * A throw inside the work reaches Sites::in_site(), which restores the site and returns an error.
+	 */
+	public function test_on_site_turns_a_throw_into_an_error_and_restores_the_site(): void {
+		$start  = get_current_blog_id();
+		$result = ( new Sites() )->on_site(
+			$this->site_a,
+			static function (): void {
+				throw new \RuntimeException( 'boom' );
+			}
+		);
+		$this->assertWPError( $result );
+		$this->assertSame( 'perfdbc_site_failed', $result->get_error_code() );
+		$this->assertSame( 'boom', $result->get_error_message() );
+		$this->assertSame( 500, $result->get_error_data()['status'] );
+		$this->assertSame( $start, get_current_blog_id() );
+		$this->assertFalse( ms_is_switched() );
+	}
+
 	public function test_the_site_is_restored_when_a_batch_throws(): void {
 		$sites = new Sites();
 		$start = get_current_blog_id();
+		$b_log = $this->events( $this->site_b );
 		$sites->count( $this->site_a, 'auto_drafts', $this->super );
-		$sites->start( $this->site_a, 'auto_drafts', $this->super );
+		$this->assertTrue( $sites->start( $this->site_a, 'auto_drafts', $this->super ) );
 		$thrower = static function (): void {
 			throw new \RuntimeException( 'boom' );
 		};
 		add_action( 'before_delete_post', $thrower );
-		$sites->step( $this->site_a, 'auto_drafts', microtime( true ) + 20 );
+		$more = $sites->step( $this->site_a, 'auto_drafts', microtime( true ) + 20 );
 		remove_action( 'before_delete_post', $thrower );
+
+		$this->assertFalse( $more );
 		$this->assertSame( $start, get_current_blog_id() );
 		$this->assertFalse( ms_is_switched() );
+		$failure = $this->newest( $this->site_a, 'failure', 'run' );
+		$this->assertNotNull( $failure );
+		$this->assertStringContainsString( 'RuntimeException', $failure['data']['cause'] );
+		$run = $this->newest( $this->site_a, 'event', 'run' );
+		$this->assertSame( 'failed', $run['data']['result'] );
+		$this->assertSame( $b_log, $this->events( $this->site_b ) );
 	}
 
 	public function test_unknown_and_deleted_sites_switch_nothing(): void {
