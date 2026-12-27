@@ -11,6 +11,7 @@ use Performant\DatabaseCleanup\Core\Events;
 use Performant\DatabaseCleanup\Core\Jobs;
 use Performant\DatabaseCleanup\Lifecycle;
 use Performant\DatabaseCleanup\Network\Sites;
+use Performant\DatabaseCleanup\Run\Cleaner;
 use Performant\DatabaseCleanup\Tests\Run\RunTestCase;
 
 /**
@@ -46,15 +47,16 @@ class NetworkQueueTest extends RunTestCase {
 		$this->queue = new Sites();
 		$this->super = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		grant_super_admin( $this->super );
-		foreach ( array( 'a', 'b', 'c' ) as $i => $unused ) {
+		foreach ( array( 4, 4, 6 ) as $i => $drafts ) {
 			$this->sites[ $i ] = self::factory()->blog->create();
 			switch_to_blog( $this->sites[ $i ] );
-			$this->auto_drafts( 4 );
+			$this->auto_drafts( $drafts );
 			restore_current_blog();
 		}
 	}
 
 	public function tear_down(): void {
+		Cleaner::use_memory_reader( null );
 		wp_clear_scheduled_hook( Jobs::HOOK . Sites::QUEUE );
 		parent::tear_down();
 	}
@@ -67,6 +69,12 @@ class NetworkQueueTest extends RunTestCase {
 			),
 			$this->sites
 		);
+	}
+
+	private function add_drafts( int $site, int $n ): void {
+		switch_to_blog( $site );
+		$this->auto_drafts( $n );
+		restore_current_blog();
 	}
 
 	private function count_on( int $site ): void {
@@ -117,28 +125,31 @@ class NetworkQueueTest extends RunTestCase {
 			$c => $this->log_lines( $c ),
 		);
 		$main = $this->log_lines( get_main_site_id() );
+		$this->add_drafts( $a, 2 );
+		$this->add_drafts( $c, 2 );
 
 		$result = $this->queue->queue( $this->pairs(), $this->super );
 		$this->assertSame( array( $a, $c ), array_column( $result['started'], 'site' ) );
 		$this->assertSame( $b, $result['skipped'][0]['site'] );
 		$this->assertSame( 'Count first', $result['skipped'][0]['reason'] );
-		$this->assertSame( 4, $this->drafts( $a ) );
+		$this->assertSame( 6, $this->drafts( $a ) );
 
-		// A step runs one site; with one-row batches and a past deadline it does one batch.
-		add_filter( 'perfdbc_batch_size', static fn() => 2 );
-		$this->assertTrue( $this->queue_step_with_deadline_passed() );
-		$this->assertSame( 4, $this->drafts( $c ), 'Site 4 has not begun.' );
-		$this->assertLessThan( 4, $this->drafts( $a ) );
+		// The first hook step stops after one row: the memory guard ends a step after one row.
+		Cleaner::use_memory_reader( static fn() => 0.9 );
+		$this->assertTrue( $this->queue_step() );
+		Cleaner::use_memory_reader( null );
+		$this->assertSame( 8, $this->drafts( $c ), 'Site 4 has not begun.' );
+		$this->assertSame( 5, $this->drafts( $a ) );
 
 		$guard = 0;
 		while ( $guard++ < 20 && $this->queue_step() ) {
 			$status = $this->queue->queue_status();
 			if ( 'running' === $status['state'] && $status['current']['site'] === $c ) {
-				$this->assertSame( 0, $this->drafts( $a ), 'Site 2 ended before site 4 began.' );
+				$this->assertSame( 2, $this->drafts( $a ), 'Site 2 ended before site 4 began.' );
 			}
 		}
-		$this->assertSame( 0, $this->drafts( $a ) );
-		$this->assertSame( 0, $this->drafts( $c ) );
+		$this->assertSame( 2, $this->drafts( $a ), 'Site 2 keeps the drafts made after its count.' );
+		$this->assertSame( 2, $this->drafts( $c ), 'Site 4 keeps the drafts made after its count.' );
 		$this->assertSame( $logs[ $a ] + 1, $this->log_lines( $a ) );
 		$this->assertSame( $logs[ $c ] + 1, $this->log_lines( $c ) );
 		$this->assertSame( $logs[ $b ], $this->log_lines( $b ) );
@@ -148,17 +159,6 @@ class NetworkQueueTest extends RunTestCase {
 		$this->assertSame( 'idle', $status['state'] );
 		$this->assertSame( array( 'done', 'done' ), array_column( $status['done'], 'result' ) );
 		$this->assertSame( 'Count first', $status['skipped'][0]['reason'] );
-	}
-
-	/**
-	 * Run the queue step with a deadline already passed, so it does one batch.
-	 */
-	private function queue_step_with_deadline_passed(): bool {
-		$hook = Jobs::HOOK . Sites::QUEUE;
-		wp_clear_scheduled_hook( $hook );
-		$more = $this->queue->queue_step( (array) Jobs::status( Sites::QUEUE )['args'], microtime( true ) - 1 );
-		wp_schedule_single_event( time(), $hook );
-		return $more;
 	}
 
 	public function test_a_failed_site_is_marked_failed_and_the_next_still_runs(): void {
@@ -181,7 +181,19 @@ class NetworkQueueTest extends RunTestCase {
 
 		$done = $this->queue->queue_status()['done'];
 		$this->assertSame( 'failed', $done[0]['result'] );
-		$this->assertNotSame( '', $done[0]['cause'] );
+		switch_to_blog( $a );
+		$lines = Events::recent( 5 );
+		restore_current_blog();
+		usort( $lines, static fn( $x, $y ) => $y['time'] <=> $x['time'] );
+		$failure = null;
+		foreach ( $lines as $line ) {
+			if ( isset( $line['data']['cause'] ) ) {
+				$failure = $line['data']['cause'];
+				break;
+			}
+		}
+		$this->assertSame( $failure, $done[0]['cause'] );
+		$this->assertStringContainsString( 'RuntimeException', $done[0]['cause'] );
 		$this->assertSame( 'done', $done[1]['result'] );
 		$this->assertSame( 0, $this->drafts( $c ) );
 		$this->assertSame( 4, $this->drafts( $a ) );
@@ -193,8 +205,9 @@ class NetworkQueueTest extends RunTestCase {
 		$this->count_on( $c );
 		$this->queue->queue( $this->pairs(), $this->super );
 
-		add_filter( 'perfdbc_batch_size', static fn() => 2 );
-		$this->queue_step_with_deadline_passed();
+		Cleaner::use_memory_reader( static fn() => 0.9 );
+		$this->queue_step();
+		Cleaner::use_memory_reader( null );
 		$after_first = $this->drafts( $a );
 		$this->assertTrue( $this->queue->cancel() );
 		$guard = 0;
@@ -203,11 +216,42 @@ class NetworkQueueTest extends RunTestCase {
 		}
 
 		$this->assertSame( $after_first, $this->drafts( $a ), 'Site 2 stopped after its current batch.' );
-		$this->assertSame( 4, $this->drafts( $c ) );
+		$this->assertSame( 6, $this->drafts( $c ) );
 		$status = $this->queue->queue_status();
 		$this->assertSame( 'cancelled', $status['done'][0]['result'] );
 		$reasons = array_column( $status['skipped'], 'reason', 'site' );
 		$this->assertSame( 'not run (cancelled)', $reasons[ $c ] );
+		switch_to_blog( $c );
+		$this->assertFalse( Jobs::status( 'clean_auto_drafts' )['running'] );
+		restore_current_blog();
+	}
+
+	public function test_a_cancel_during_the_step_is_not_overwritten(): void {
+		list( $a, , $c ) = $this->sites;
+		$this->count_on( $a );
+		$this->count_on( $c );
+		$this->queue->queue( $this->pairs(), $this->super );
+
+		Cleaner::use_memory_reader( static fn() => 0.9 );
+		$this->queue_step();
+		Cleaner::use_memory_reader( null );
+		$stale = Jobs::status( Sites::QUEUE )['args'];
+		$this->assertTrue( $this->queue->cancel() );
+
+		$more = ( new Sites() )->queue_step( $stale, microtime( true ) + 20 );
+
+		$this->assertFalse( $more );
+		// A direct call skips Jobs::run_step, which marks the job idle; the next hook step does that with the fresh args.
+		wp_clear_scheduled_hook( Jobs::HOOK . Sites::QUEUE );
+		do_action( Jobs::HOOK . Sites::QUEUE ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- Our own hook.
+		$status = $this->queue->queue_status();
+		$this->assertSame( 'idle', $status['state'] );
+		$this->assertSame( array(), $status['waiting'] );
+		$this->assertSame( 'cancelled', $status['done'][0]['result'] );
+		$this->assertSame( $a, $status['done'][0]['site'] );
+		$reasons = array_column( $status['skipped'], 'reason', 'site' );
+		$this->assertSame( 'not run (cancelled)', $reasons[ $c ] );
+		$this->assertSame( 6, $this->drafts( $c ) );
 		switch_to_blog( $c );
 		$this->assertFalse( Jobs::status( 'clean_auto_drafts' )['running'] );
 		restore_current_blog();

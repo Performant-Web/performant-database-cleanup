@@ -158,11 +158,18 @@ final class Sites {
 		if ( null === $more || true === $more ) {
 			return true;
 		}
-		$args['done'][] = is_wp_error( $more ) ? $this->failed_pair( $head, $more->get_error_message() ) : $this->ended( $head );
-		array_shift( $waiting );
-		$args['waiting'] = $waiting;
-		Jobs::set_args( self::QUEUE, $args );
-		return array() !== $waiting;
+		// A Cancel may have arrived during the step: build the write from the stored copy, not from $args.
+		$fresh           = (array) ( Jobs::status( self::QUEUE )['args'] ?? array() );
+		$fresh['done']   = array_values( (array) ( $fresh['done'] ?? array() ) );
+		$fresh['done'][] = is_wp_error( $more ) ? $this->failed_pair( $head, $more->get_error_message() ) : $this->ended( $head );
+		$fresh_waiting   = array_values( (array) ( $fresh['waiting'] ?? array() ) );
+		if ( array() !== $fresh_waiting && $fresh_waiting[0] === $head ) {
+			array_shift( $fresh_waiting );
+		}
+		$stopped          = Jobs::stop_requested( self::QUEUE );
+		$fresh['waiting'] = $stopped ? array() : $fresh_waiting;
+		Jobs::set_args( self::QUEUE, $fresh );
+		return ! $stopped && array() !== $fresh_waiting;
 	}
 
 	/**
