@@ -12,6 +12,7 @@ use Performant\DatabaseCleanup\Admin\NetworkScreen;
 use Performant\DatabaseCleanup\Admin\Rest;
 use Performant\DatabaseCleanup\Admin\Screen;
 use Performant\DatabaseCleanup\Core\Diagnostics;
+use Performant\DatabaseCleanup\Network\Sites;
 use Performant\DatabaseCleanup\Run\Cleaner;
 
 /**
@@ -40,6 +41,7 @@ final class Plugin {
 		NetworkRest::hook();
 		if ( is_multisite() ) {
 			NetworkScreen::hook();
+			Sites::hook();
 		}
 		Cleaner::hook();
 		Diagnostics::hook();
