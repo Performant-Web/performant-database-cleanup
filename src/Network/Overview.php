@@ -10,6 +10,7 @@ namespace Performant\DatabaseCleanup\Network;
 use Performant\DatabaseCleanup\Core\Events;
 use Performant\DatabaseCleanup\Core\Jobs;
 use Performant\DatabaseCleanup\Count\Ticket;
+use Performant\DatabaseCleanup\Kinds\Revisions;
 use WP_Site;
 
 /**
@@ -68,11 +69,12 @@ final class Overview {
 				$has_counts = true;
 			}
 			$rows[] = array(
-				'id'         => $id,
-				'address'    => $site->domain . $site->path,
-				'screen_url' => set_url_scheme( 'http://' . $site->domain . $site->path . 'wp-admin/tools.php?page=performant-database-cleanup', 'admin' ),
-				'size_mb'    => null === $sizes ? null : round( ( $sizes[ $id ] ?? 0 ) / MB_IN_BYTES, 1 ),
-				'counts'     => $counts,
+				'id'            => $id,
+				'address'       => $site->domain . $site->path,
+				'screen_url'    => set_url_scheme( 'http://' . $site->domain . $site->path . 'wp-admin/tools.php?page=performant-database-cleanup', 'admin' ),
+				'size_mb'       => null === $sizes ? null : round( ( $sizes[ $id ] ?? 0 ) / MB_IN_BYTES, 1 ),
+				'counts'        => $counts,
+				'reminder_done' => is_array( $stored['settings'] ) && ! empty( $stored['settings']['reminder_done'] ),
 			) + $this->state( $stored );
 		}
 
@@ -184,46 +186,43 @@ final class Overview {
 	}
 
 	/**
-	 * Our three options from one site's options table: one query.
+	 * Our four options from one site's options table: one query.
 	 *
 	 * @param string $prefix Site table prefix.
-	 * @return array{ counts: mixed, jobs: mixed, events: mixed }
+	 * @return array{ counts: mixed, jobs: mixed, events: mixed, settings: mixed }
 	 */
 	private function stored( string $prefix ): array {
 		global $wpdb;
 
-		$out = array(
-			'counts' => null,
-			'jobs'   => null,
-			'events' => null,
+		$out   = array(
+			'counts'   => null,
+			'jobs'     => null,
+			'events'   => null,
+			'settings' => null,
+		);
+		$names = array(
+			Ticket::COUNTS_OPTION => 'counts',
+			Jobs::OPTION          => 'jobs',
+			Events::OPTION        => 'events',
+			Revisions::OPTION     => 'settings',
 		);
 
 		$suppressed = $wpdb->suppress_errors( true );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One read per listed site (SPEC §10); the prefix comes from the site id.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT option_name, option_value FROM `{$prefix}options` WHERE option_name IN ( %s, %s, %s )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				"SELECT option_name, option_value FROM `{$prefix}options` WHERE option_name IN ( %s, %s, %s, %s )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				Ticket::COUNTS_OPTION,
 				Jobs::OPTION,
-				Events::OPTION
+				Events::OPTION,
+				Revisions::OPTION
 			),
 			ARRAY_A
 		);
 		$wpdb->suppress_errors( $suppressed );
 
 		foreach ( (array) $rows as $row ) {
-			$value = maybe_unserialize( $row['option_value'] );
-			switch ( $row['option_name'] ) {
-				case Ticket::COUNTS_OPTION:
-					$out['counts'] = $value;
-					break;
-				case Jobs::OPTION:
-					$out['jobs'] = $value;
-					break;
-				case Events::OPTION:
-					$out['events'] = $value;
-					break;
-			}
+			$out[ $names[ $row['option_name'] ] ] = maybe_unserialize( $row['option_value'] );
 		}
 		return $out;
 	}
@@ -255,7 +254,7 @@ final class Overview {
 	/**
 	 * `running` while a clean-up job is pending or running; else `failed` when a kind's newest run failed; else `idle`.
 	 *
-	 * @param array{ counts: mixed, jobs: mixed, events: mixed } $stored Stored options.
+	 * @param array{ counts: mixed, jobs: mixed, events: mixed, settings: mixed } $stored Stored options.
 	 * @return array{ state: string, kind: string|null }
 	 */
 	private function state( array $stored ): array {

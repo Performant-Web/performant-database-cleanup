@@ -166,8 +166,12 @@ class NetworkOverviewTest extends WP_UnitTestCase {
 			)
 		);
 
+		$this->put( $failed, 'perfdbc_settings', array( 'reminder_done' => 1 ) );
+
 		$page = ( new Overview() )->page( 1 );
 		$a    = $this->row( $page, $running );
+		$this->assertFalse( $a['reminder_done'] );
+		$this->assertTrue( $this->row( $page, $failed )['reminder_done'] );
 		$this->assertSame(
 			array(
 				'number' => 7,
