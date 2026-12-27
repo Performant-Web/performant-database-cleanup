@@ -37,6 +37,10 @@ Open Tools → Database Cleanup, copy the diagnostics block at the bottom, and p
 
 A Delete is refused until you have counted that kind. A count is kept for 15 minutes and belongs to the administrator who made it, so a Delete is refused when there is no count, when the count is older than 15 minutes, or when another administrator made it. Click Count again and then Delete.
 
+= Why does the count say "100,000 or more"? =
+
+A count stops at 100,000 rows so that it stays fast on large sites. When the count is capped, the screen shows "100,000 or more". A clean-up run then deletes at most those 100,000 rows. When it ends, the screen says "There may be more. Count again to continue." Count again and clean up again to delete the rest.
+
 = Why does transients say "Transients live in your object cache; nothing to clean here"? =
 
 A persistent object cache (such as Redis or Memcached) keeps transients outside the database, and this plugin only cleans the database. The count says so when it finds nothing in the database. Nothing is changed.
