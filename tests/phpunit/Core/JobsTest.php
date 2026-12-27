@@ -186,4 +186,41 @@ class JobsTest extends WP_UnitTestCase {
 		Jobs::unschedule_all();
 		$this->assertSame( 0, $count() );
 	}
+
+	/**
+	 * Start without scheduling: pending, marked as network driven, nothing on either runner.
+	 */
+	public function test_start_without_schedule_schedules_nothing(): void {
+		$this->register( 0 );
+		$this->assertTrue( Jobs::start( 'demo', array(), false ) );
+		$this->assertSame( 0, $this->pending() );
+		$this->assertTrue( Jobs::status( 'demo' )['running'] );
+		$this->assertFalse( Jobs::start( 'demo', array(), false ) );
+		$this->assertFalse( Jobs::start( 'demo' ) );
+	}
+
+	/**
+	 * A step runs one step, schedules none, and says whether more remains.
+	 */
+	public function test_step_runs_one_step_and_schedules_none(): void {
+		$this->register( 1 );
+		Jobs::start( 'demo', array(), false );
+		$this->assertTrue( Jobs::step( 'demo' ) );
+		$this->assertSame( 0, $this->pending() );
+		$this->assertTrue( Jobs::status( 'demo' )['running'] );
+		$this->assertFalse( Jobs::step( 'demo' ) );
+		$this->assertFalse( Jobs::status( 'demo' )['running'] );
+		$this->assertCount( 2, $this->calls );
+	}
+
+	/**
+	 * A step returns null while another step holds the lock.
+	 */
+	public function test_step_returns_null_while_the_lock_is_held(): void {
+		$this->register( 0 );
+		Jobs::start( 'demo', array(), false );
+		add_option( Jobs::LOCK . 'demo', time(), '', false );
+		$this->assertNull( Jobs::step( 'demo' ) );
+		$this->assertCount( 0, $this->calls );
+	}
 }
