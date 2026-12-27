@@ -286,6 +286,17 @@ final class Sites {
 	}
 
 	/**
+	 * Run a short read or write of one site's own state with that site current (the REST routes' checks).
+	 *
+	 * @param int      $site_id Site id.
+	 * @param callable $work    What to do there.
+	 * @return mixed The callback's answer, or a WP_Error for an unknown site.
+	 */
+	public function on_site( int $site_id, callable $work ) {
+		return $this->in_site( $site_id, $work );
+	}
+
+	/**
 	 * Run a callback with a site current, and restore the starting site afterwards.
 	 *
 	 * @param int      $site_id Site id.

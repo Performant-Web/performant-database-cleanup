@@ -241,9 +241,9 @@ No custom table of our own beyond what C5 and C6 use. The ticket holds the id of
 
 | Method and path | Does |
 | --- | --- |
-| `GET perfdbc/v1/network/overview` | `page`; one page of sites (F7) |
+| `GET perfdbc/v1/network/overview` | `page`; one page of sites, each with `reminder_done`, and `queue`, where the network queue stands (F7, F8) |
 | `POST perfdbc/v1/network/count` | `site`, `kind`; counts on that site and stores its ticket (F8) |
-| `POST perfdbc/v1/network/run` | `site`, `kind`, or `all` for the sites with a valid ticket; starts jobs one site at a time (F8) |
+| `POST perfdbc/v1/network/run` | `site` and `kind`, or `all` with `sites` (the current page, at most 20) for every kind with a valid ticket there; `backup_confirmed` when a site it would start has not had its first run (one tick for the request, stored on each started site, F4); starts jobs one site at a time (F8) |
 | `POST perfdbc/v1/network/cancel` | Stops the running job and the queue (F8) |
 
 v0.2 stores no new data: counts, tickets, jobs and logs stay in each site's own options (the table above), and the network screen reads them. Uninstall (§14) is unchanged. For developers: filters `perfdbc_batch_size` (can only lower it, never above 500), `perfdbc_kinds` (can only remove kinds; adding a kind is refused, Must never 1).
