@@ -17,6 +17,8 @@ You can count old revisions, auto-drafts, trashed posts, expired transients, spa
 
 After a count you can delete that number of items. The clean-up runs in batches with a progress bar and a Cancel button, and a Log section lists what was removed (counts only).
 
+On a multisite network, super administrators get Network Admin → Settings → Database Cleanup. It lists every site with its table size, last counts and state, 20 a page. Count and Delete work per site, and "Count all sites" and "Delete all counted" handle one site at a time, each from its own count made in the last 15 minutes. Each site's own log records its runs. Nothing on the network screen runs on its own.
+
 Only six kinds of WordPress's own clutter are ever deleted: revisions older than 30 days (the newest 5 of each post are kept), auto-drafts older than 7 days, posts and comments in the trash for longer than WordPress's trash window, expired transients, and spam comments. Another plugin's tables and options are shown on the screen and are never changed. Nothing runs on a schedule, so every clean-up starts when you click a button. No backup is made, so make one before you clean. WooCommerce orders are never cleaned. OPTIMIZE TABLE is not run, because it locks tables and frees little on InnoDB.
 
 == Frequently Asked Questions ==
@@ -56,6 +58,30 @@ They are a guess from the option name. "Likely: <plugin>" names the plugin that 
 = Why does the status header show a red line? =
 
 A red line means the last clean-up of that kind failed. The line gives the cause and a fix. One fix reads "Deactivate other plugins one at a time and run the clean-up again, or ask their authors; nothing else was changed." Use Learn more for details.
+
+= Why does the network screen say "No counts yet. Press Count all sites."? =
+
+Nothing has been counted on the network screen yet, so there is nothing to delete. Press Count all sites to count every site one at a time. Counting deletes nothing.
+
+= Why does the network screen say "Nothing counted in the last 15 minutes. Count first."? =
+
+Delete all counted and Delete work only from a count made in the last 15 minutes. Press Count or Count all sites again, then delete.
+
+= Why does the network screen say "Tick “I have a backup” first."? =
+
+Before a site's first clean-up, the network screen asks you to tick "I have a backup", as the single site screen does. One tick covers the sites you ask for the first time in that request. Each site then remembers it, so later runs on that site do not ask again. This plugin makes no backup.
+
+= Why does a site show "unknown" for its size on the network screen? =
+
+The database user cannot read the table sizes of that site from information_schema, so the size cannot be shown. The counts and the clean-up still work. Give the database user read access to information_schema to see sizes.
+
+= Why is there no Database Cleanup menu under Network Admin? =
+
+The network menu is added only on a network of more than one site. On a network of one site, use Tools → Database Cleanup on that site.
+
+= What do "skipped" and "not run (cancelled)" mean in a network result? =
+
+"Skipped" means the site was not started: it had no count in the last 15 minutes, or a clean-up was already running there. The reason is shown beside the site. "Not run (cancelled)" means you pressed Cancel before the queue reached that site, so nothing was deleted there.
 
 = Why are orphaned meta rows only counted? =
 
