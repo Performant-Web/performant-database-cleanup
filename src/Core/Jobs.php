@@ -140,6 +140,16 @@ final class Jobs {
 	}
 
 	/**
+	 * Replace a job's stored args, for a job that keeps its own state between steps.
+	 *
+	 * @param string               $name Job name.
+	 * @param array<string, mixed> $args New args.
+	 */
+	public static function set_args( string $name, array $args ): void {
+		self::update( $name, array( 'args' => $args ) );
+	}
+
+	/**
 	 * Record progress.
 	 *
 	 * @param string $name  Job name.

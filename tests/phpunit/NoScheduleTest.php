@@ -12,6 +12,7 @@ namespace Performant\DatabaseCleanup\Tests;
 use Performant\DatabaseCleanup\Admin\Screen;
 use Performant\DatabaseCleanup\Core\Jobs;
 use Performant\DatabaseCleanup\Count\Ticket;
+use Performant\DatabaseCleanup\Network\Sites;
 use Performant\DatabaseCleanup\Plugin;
 use Performant\DatabaseCleanup\Tests\Run\RunTestCase;
 use WP_REST_Request;
@@ -140,5 +141,40 @@ class NoScheduleTest extends RunTestCase {
 
 		$this->step_to_end( 'auto_drafts' );
 		$this->assert_nothing_scheduled( 'the run ended' );
+	}
+
+	public function test_the_network_queue_schedules_only_its_own_step_on_the_main_site(): void {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		Plugin::boot();
+		Sites::hook();
+		$super = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		grant_super_admin( $super );
+		$site = self::factory()->blog->create();
+		switch_to_blog( $site );
+		$this->auto_drafts( 2 );
+		restore_current_blog();
+
+		$sites = new Sites();
+		$sites->queue_status();
+		$this->assert_nothing_scheduled( 'a network status read' );
+
+		$sites->count( $site, 'auto_drafts', $super );
+		$this->assert_nothing_scheduled( 'a network count' );
+
+		$sites->queue(
+			array(
+				array(
+					'site' => $site,
+					'kind' => 'auto_drafts',
+				),
+			),
+			$super
+		);
+		$this->assertSame( array( Jobs::HOOK . Sites::QUEUE ), $this->pending_cron_hooks(), 'Only the queue step, on the main site.' );
+		switch_to_blog( $site );
+		$this->assertSame( array(), $this->pending_cron_hooks(), 'Nothing on the counted site.' );
+		restore_current_blog();
 	}
 }
