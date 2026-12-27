@@ -17,6 +17,8 @@ You can count old revisions, auto-drafts, trashed posts, expired transients, spa
 
 After a count you can delete that number of items. The clean-up runs in batches with a progress bar and a Cancel button, and a Log section lists what was removed (counts only).
 
+Only six kinds of WordPress's own clutter are ever deleted: revisions older than 30 days (the newest 5 of each post are kept), auto-drafts older than 7 days, posts and comments in the trash for longer than WordPress's trash window, expired transients, and spam comments. Another plugin's tables and options are shown on the screen and are never changed. Nothing runs on a schedule, so every clean-up starts when you click a button. No backup is made, so make one before you clean. WooCommerce orders are never cleaned. OPTIMIZE TABLE is not run, because it locks tables and frees little on InnoDB.
+
 == Frequently Asked Questions ==
 
 = Why does the screen turn amber for autoload? =
@@ -30,6 +32,38 @@ Deleting the plugin removes everything it stored: its settings, counts, job stat
 = How do I get help? =
 
 Open Tools → Database Cleanup, copy the diagnostics block at the bottom, and paste it in the support forum.
+
+= Why does Delete say "Count first"? =
+
+A Delete is refused until you have counted that kind. A count is kept for 15 minutes and belongs to the administrator who made it, so a Delete is refused when there is no count, when the count is older than 15 minutes, or when another administrator made it. Click Count again and then Delete.
+
+= Why does transients say "Transients live in your object cache; nothing to clean here"? =
+
+A persistent object cache (such as Redis or Memcached) keeps transients outside the database, and this plugin only cleans the database. The count says so when it finds nothing in the database. Nothing is changed.
+
+= Why does the Delete button warn "Deleted trash cannot be brought back. Make a database backup first."? =
+
+Deleting trash is permanent. The warning appears above the Clean up table, and before the first clean-up on a site it has an "I have a backup" box that you must tick. Later runs show the warning without the box. This plugin makes no backup.
+
+= What do "Likely: <plugin>" and "Unknown" mean in the autoload list? =
+
+They are a guess from the option name. "Likely: <plugin>" names the plugin that probably wrote the option. "Unknown" means no guess could be made. A guess can be wrong, so check the plugin before you remove anything.
+
+= Why does the status header show a red line? =
+
+A red line means the last clean-up of that kind failed. The line gives the cause and a fix. One fix reads "Deactivate other plugins one at a time and run the clean-up again, or ask their authors; nothing else was changed." Use Learn more for details.
+
+= Why are orphaned meta rows only counted? =
+
+Orphaned post, comment and term meta is counted and shown, but it is never deleted in this version.
+
+== Privacy ==
+
+This plugin does not track you and sends no telemetry. The log and settings hold counts only. A count keeps the user id of the administrator who made it for 15 minutes. Example post titles are shown on the screen and are not stored. Deleting spam and trashed comments removes personal data that the site already held.
+
+== External services ==
+
+This plugin does not connect to any external service.
 
 == Changelog ==
 
