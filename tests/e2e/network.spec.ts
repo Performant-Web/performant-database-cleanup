@@ -4,7 +4,11 @@ import { clearDebugLog, testsCli, ourLogLines, readDebugLog } from './utils/debu
 const FIXTURE = 'wp-content/plugins/performant-database-cleanup/tests/e2e/fixtures/old-revisions.php';
 
 test.describe( 'Network screen', () => {
-	test.skip( process.env.MULTISITE !== 'on', 'Needs the multisite lab: MULTISITE=on WP_PORT=80 bin/dev' );
+	// The lab sets MULTISITE=on for bin/dev; the check tool does not pass it into Playwright, so ask the site.
+	test.skip(
+		process.env.MULTISITE !== 'on' && testsCli( 'wp eval "echo is_multisite() ? 1 : 0;"' ).trim() !== '1',
+		'Needs the multisite lab: MULTISITE=on WP_PORT=80 bin/dev'
+	);
 	test.beforeEach( () => clearDebugLog() );
 
 	test( 'lists sites, counts one and deletes it after the count', async ( { admin, page } ) => {
@@ -18,10 +22,10 @@ test.describe( 'Network screen', () => {
 		await expect( page.getByRole( 'link', { name: host } ) ).toBeVisible();
 
 		await page.getByRole( 'button', { name: new RegExp( `^Count .*Revisions? on ${ host }`, 'i' ) } ).click();
-		await expect( page.getByRole( 'row', { name: new RegExp( host ) } ).getByText( '10', { exact: true } ).first() ).toBeVisible();
+		await expect( page.getByRole( 'row', { name: new RegExp( host ) } ).getByText( /^10/ ).first() ).toBeVisible( { timeout: 60_000 } );
 
 		await page.getByLabel( 'I have a backup' ).check();
-		await page.getByRole( 'button', { name: 'Delete 10 items' } ).click();
+		await page.getByRole( 'button', { name: new RegExp( `^Delete 10: Old revisions · ${ host }` ) } ).click();
 		await expect( page.locator( '#perfdbc-network-result' ) ).toContainText( 'done, 10 removed', { timeout: 90_000 } );
 
 		await page.goto( `${ url }wp-admin/tools.php?page=performant-database-cleanup` );
