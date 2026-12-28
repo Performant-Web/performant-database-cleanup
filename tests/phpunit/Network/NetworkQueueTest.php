@@ -115,6 +115,9 @@ class NetworkQueueTest extends RunTestCase {
 		return true;
 	}
 
+	/**
+	 * Proves sites run one at a time, each to its own count; fails on an assertion if queue_step() does nothing.
+	 */
 	public function test_sites_run_one_at_a_time_each_to_its_own_number(): void {
 		list( $a, $b, $c ) = $this->sites;
 		$this->count_on( $a );
