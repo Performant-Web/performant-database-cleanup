@@ -81,7 +81,10 @@
 		const wrap = el( 'div' );
 		const running = queueRunning() || site.state === 'running';
 		const where = labels[ key ] + ' · ' + site.address;
-		wrap.appendChild( countText( entry ) );
+		const text = countText( entry );
+		wrap.appendChild(
+			typeof text === 'string' ? document.createTextNode( text ) : text
+		);
 		wrap.appendChild( el( 'br' ) );
 		wrap.appendChild(
 			button(
