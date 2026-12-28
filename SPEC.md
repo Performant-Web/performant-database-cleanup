@@ -5,9 +5,9 @@
 | Field | Value |
 | --- | --- |
 | Slug | `performant-database-cleanup` (free on WordPress.org when checked 2026-12-25: the API answered "Plugin not found"; recheck before submission) |
-| Status | draft |
+| Status | built; 0.1.0 release gate (issue #111). Sections 7a, F7 and F8 are in 0.1.0 as well. |
 | Category | site-health-performance |
-| Last updated | 2026-12-25 |
+| Last updated | 2026-12-28 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-database-cleanup.md` (figures of 2026-12-25) |
 | Taste and defaults | factory [`design-guidance.md`](https://github.com/Performant-Web/factory/blob/main/design-guidance.md) |
@@ -119,7 +119,7 @@ What v0.1 does, all of it free.
 
 ### 7a. Scope of v0.2
 
-**v0.2** is the second version, written from what §4, §7 and §11 mark **later**. It adds network-wide work only; the v0.1 text above is unchanged. All of it is free. Every later item not listed here needs a decision first and is not specified (see the PR that added this section, "Decisions for Mike").
+**v0.2** is the second version, written from what §4, §7 and §11 mark **later**. It adds network-wide work only; the v0.1 text above is unchanged. All of it is free. **Decision on issue #111:** the network work (F7, F8) ships in 0.1.0 with the rest, so the readme's 0.1.0 entry describes it. Every later item not listed here needs a decision first and is not specified (see the PR that added this section, "Decisions for Mike").
 
 | Capability | In v0.2 |
 | --- | --- |
@@ -286,7 +286,7 @@ v0.2 stores no new data: counts, tickets, jobs and logs stay in each site's own 
 - Runs alongside: any plugin that stores revisions, transients or comments; a persistent object cache (the transient kind then reports nothing to clean); Action Scheduler (used by C5 when present).
 - Multisite: per site only. Each site's screen reports and cleans that site's tables; network administrators open it from the site's own admin. A network-wide run is later.
 - Block editor, classic editor, shortcodes, widgets: none of ours.
-- WooCommerce: HPOS and block checkout are not touched. WooCommerce orders and their tables are never cleaned (Must never 1). The count of trashed posts covers only post types WordPress itself lists as trashable and excludes `shop_order` and `shop_order_refund` (F3 test).
+- WooCommerce: HPOS and block checkout are not touched. WooCommerce orders and their tables are never cleaned (Must never 1). The count of trashed posts covers only post types WordPress itself lists as trashable and excludes `shop_order`, `shop_order_refund` and `attachment` (media files are not posts for this kind; F3 test). Auto-drafts exclude the two order types, and comment kinds exclude WooCommerce order notes (`comment_type` `order_note`).
 - Posts under legal hold or custom post types with their own retention: the kinds act on the post types registered with `show_ui` true and on the `revision` and `auto-draft` types, and no other (decided here so a custom type of another plugin is not removed; §15 item 3).
 
 ## 12. Tests that prove it
