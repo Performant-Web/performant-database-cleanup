@@ -65,7 +65,7 @@ Nothing has been counted on the network screen yet, so there is nothing to delet
 
 = Why does the network screen say "Nothing counted in the last 15 minutes. Count first."? =
 
-Delete all counted and Delete work only from a count made in the last 15 minutes. Press Count or Count all sites again, then delete.
+The exact message "Nothing counted in the last 15 minutes. Count first." appears after Delete all counted, when no site has a count made in the last 15 minutes. Press Count all sites again, then Delete all counted. The per-site Delete button shows "Count first" instead when that site has no recent count; press Count for that site, then Delete. A count is kept for 15 minutes.
 
 = Why does the network screen say "Tick “I have a backup” first."? =
 
@@ -73,7 +73,7 @@ Before a site's first clean-up, the network screen asks you to tick "I have a ba
 
 = Why does a site show "unknown" for its size on the network screen? =
 
-The database user cannot read the table sizes of that site from information_schema, so the size cannot be shown. The counts and the clean-up still work. Give the database user read access to information_schema to see sizes.
+The plugin reads the table sizes of every site on the page in one query to information_schema. If that read fails, which is often because the database user cannot read information_schema, the size shows as "unknown" for every site on the page. The screen says "Table sizes are unknown: the database user cannot read information_schema." The counts and the clean-up still work. Give the database user read access to information_schema to see sizes.
 
 = Why is there no Database Cleanup menu under Network Admin? =
 
