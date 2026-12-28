@@ -110,22 +110,14 @@ final class Overview {
 		if ( array() === $prefixes ) {
 			return array();
 		}
-		$likes = array();
-		foreach ( $prefixes as $prefix ) {
-			$likes[] = 'TABLE_NAME LIKE %s';
-		}
-		$values = array_map(
-			static fn( string $prefix ): string => $wpdb->esc_like( $prefix ) . '%',
-			array_values( $prefixes )
-		);
-
 		$suppressed       = $wpdb->suppress_errors( true );
 		$wpdb->last_error = '';
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One read of table sizes for the page (SPEC §10); the OR list holds only %s placeholders.
+		// One read of every table in the database (SPEC §10); owner() keeps only the listed sites' tables.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- information_schema is never cached.
 		$rows   = $wpdb->get_results(
 			$wpdb->prepare(
-				'SELECT TABLE_NAME, DATA_LENGTH + INDEX_LENGTH AS bytes FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND (' . implode( ' OR ', $likes ) . ')', // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-				array_merge( array( \constant( 'DB_NAME' ) ), $values )
+				'SELECT TABLE_NAME, DATA_LENGTH + INDEX_LENGTH AS bytes FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s',
+				\constant( 'DB_NAME' )
 			),
 			ARRAY_A
 		);
@@ -208,10 +200,12 @@ final class Overview {
 		);
 
 		$suppressed = $wpdb->suppress_errors( true );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One read per listed site (SPEC §10); the prefix comes from the site id.
+		// One read per listed site (SPEC §10). %i quotes the table name (WordPress 6.2+), so the prefix is never built into the SQL.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Table name comes from the site id via %i.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT option_name, option_value FROM `{$prefix}options` WHERE option_name IN ( %s, %s, %s, %s )", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				'SELECT option_name, option_value FROM %i WHERE option_name IN ( %s, %s, %s, %s )',
+				$prefix . 'options',
 				Ticket::COUNTS_OPTION,
 				Jobs::OPTION,
 				Events::OPTION,
