@@ -10,6 +10,7 @@
 node_modules
 vendor
 tests
+docs
 artifacts
 .wordpress-org
 dist
