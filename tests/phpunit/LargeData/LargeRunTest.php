@@ -98,6 +98,64 @@ class LargeRunTest extends RunTestCase {
 		$this->assertSame( 'done', $this->runs()[0]['data']['result'] );
 	}
 
+	public function test_a_run_of_1500_orphaned_meta_rows_removes_1500_in_steps_of_at_most_500_each_within_20_seconds() {
+		$this->build_orphaned_meta();
+		$before = $this->orphans_left();
+		$zero   = $this->post_id_zero_rows();
+		$this->assertSame( self::ORPHAN_OTHER, $zero );
+		$this->assertTrue(
+			Cleaner::start(
+				array(
+					'kind'   => 'orphaned_meta',
+					'number' => 1500,
+					'cutoff' => time(),
+					'user'   => 1,
+				)
+			)
+		);
+
+		$steps = 0;
+		$last  = $before;
+		while ( $steps < 10 ) {
+			$start = microtime( true );
+			if ( ! $this->step( 'orphaned_meta' ) ) {
+				break;
+			}
+			$seconds = microtime( true ) - $start;
+			++$steps;
+			$this->record_time( "orphaned meta step $steps", $seconds );
+			$this->assertLessThanOrEqual( 20.0, $seconds );
+
+			$now = $this->orphans_left();
+			$this->assertLessThanOrEqual( Cleaner::MAX_BATCH, $last - $now );
+			$last = $now;
+		}
+
+		$this->assertSame( 3, $steps );
+		$this->assertSame( $before - 1500, $this->orphans_left() );
+		$this->assertSame( $zero, $this->post_id_zero_rows() );
+		$this->assertSame( 1500, $this->runs()[0]['data']['removed'] );
+		$this->assertSame( 'done', $this->runs()[0]['data']['result'] );
+	}
+
+	/**
+	 * Fixture meta rows (every table) whose object is missing, post_id 0 excluded.
+	 */
+	private function orphans_left(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = %s AND post_id <> 0", self::ORPHAN_KEY ) ) // phpcs:ignore WordPress.DB
+			+ (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->commentmeta} WHERE meta_key = %s", self::ORPHAN_KEY ) ) // phpcs:ignore WordPress.DB
+			+ (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->termmeta} WHERE meta_key = %s", self::ORPHAN_KEY ) ); // phpcs:ignore WordPress.DB
+	}
+
+	/**
+	 * Fixture postmeta rows with post_id 0.
+	 */
+	private function post_id_zero_rows(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = %s AND post_id = 0", self::ORPHAN_KEY ) ); // phpcs:ignore WordPress.DB
+	}
+
 	public function test_high_memory_stops_a_step_after_its_current_id_and_the_next_step_resumes() {
 		$total = $this->revisions_left();
 		$this->start_1500();

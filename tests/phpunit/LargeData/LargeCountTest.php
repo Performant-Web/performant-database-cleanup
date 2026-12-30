@@ -10,6 +10,7 @@ namespace Performant\DatabaseCleanup\Tests\LargeData;
 
 use Performant\DatabaseCleanup\Kinds\ExpiredTransients;
 use Performant\DatabaseCleanup\Kinds\Kind;
+use Performant\DatabaseCleanup\Kinds\OrphanedMeta;
 use Performant\DatabaseCleanup\Kinds\Revisions;
 use Performant\DatabaseCleanup\Count\Ticket;
 use Performant\DatabaseCleanup\Tests\Fixtures\LargeData;
@@ -41,6 +42,7 @@ class LargeCountTest extends WP_UnitTestCase {
 		parent::set_up();
 		$this->build_revisions();
 		$this->build_options();
+		$this->build_orphaned_meta();
 	}
 
 	/**
@@ -108,6 +110,15 @@ class LargeCountTest extends WP_UnitTestCase {
 		$capped = ( new ExpiredTransients() )->count( time(), 1000 );
 		$this->assertSame( 1000, $capped['number'] );
 		$this->assertSame( '', $wpdb->last_error );
+	}
+
+	public function test_orphaned_meta_count_is_capped_in_one_limited_query() {
+		$counted = $this->counted( new OrphanedMeta() );
+
+		$this->assertSame( Kind::CAP, $counted['result']['number'] );
+		$selects = $this->selects( $counted['queries'], 'UNION ALL' );
+		$this->assertCount( 1, $selects );
+		$this->assertMatchesRegularExpression( '/\bLIMIT\s+100000\b/i', $selects[0] );
 	}
 
 	public function test_the_ticket_of_a_capped_count_says_capped() {

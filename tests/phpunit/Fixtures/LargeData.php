@@ -23,6 +23,9 @@ trait LargeData {
 	const INSERT_ROWS      = 1000;
 	const OPTION_MARKER    = 'perfdbc_large_';
 	const REVISION_PARENTS = 'perfdbc-large-parent';
+	const ORPHAN_POSTMETA  = 120000;
+	const ORPHAN_OTHER     = 1000;
+	const ORPHAN_KEY       = 'perfdbc_large_orphan';
 
 	/**
 	 * Revisions of 1,000 parent posts, all older than 30 days.
@@ -143,6 +146,43 @@ trait LargeData {
 	}
 
 	/**
+	 * Orphaned meta: 120,000 postmeta rows, 1,000 commentmeta and 1,000 termmeta rows whose object does not exist,
+	 * and 1,000 postmeta rows with post_id 0 (which are never matched).
+	 */
+	private function build_orphaned_meta(): void {
+		global $wpdb;
+
+		$above = (int) $wpdb->get_var( "SELECT MAX(ID) FROM {$wpdb->posts}" ) + 1000000;
+		$this->insert_meta( $wpdb->postmeta, 'post_id', self::ORPHAN_POSTMETA, $above );
+		$this->insert_meta( $wpdb->postmeta, 'post_id', self::ORPHAN_OTHER, 0, true );
+		$this->insert_meta( $wpdb->commentmeta, 'comment_id', self::ORPHAN_OTHER, (int) $wpdb->get_var( "SELECT MAX(comment_ID) FROM {$wpdb->comments}" ) + 1000000 );
+		$this->insert_meta( $wpdb->termmeta, 'term_id', self::ORPHAN_OTHER, (int) $wpdb->get_var( "SELECT MAX(term_id) FROM {$wpdb->terms}" ) + 1000000 );
+	}
+
+	/**
+	 * Multi-row INSERT of meta rows.
+	 *
+	 * @param string $table  Meta table.
+	 * @param string $column Object id column.
+	 * @param int    $count  Rows.
+	 * @param int    $first  Object id of the first row (every row when $same).
+	 * @param bool   $same   Give every row the same object id.
+	 */
+	private function insert_meta( string $table, string $column, int $count, int $first, bool $same = false ): void {
+		global $wpdb;
+
+		for ( $done = 0; $done < $count; $done += self::INSERT_ROWS ) {
+			$rows = array();
+			$end  = min( $count, $done + self::INSERT_ROWS );
+			for ( $i = $done; $i < $end; $i++ ) {
+				$rows[] = $wpdb->prepare( '( %d, %s, %s )', $same ? $first : $first + $i, self::ORPHAN_KEY, 'v' );
+			}
+			$wpdb->query( "INSERT INTO {$table} ( {$column}, meta_key, meta_value ) VALUES " . implode( ',', $rows ) );
+			$this->assertSame( '', $wpdb->last_error );
+		}
+	}
+
+	/**
 	 * Delete every row the fixture wrote.
 	 */
 	private function remove_large_data(): void {
@@ -151,6 +191,9 @@ trait LargeData {
 		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '%perfdbc\\_large\\_%'" );
 		$wpdb->query( "DELETE r FROM {$wpdb->posts} r INNER JOIN {$wpdb->posts} p ON r.post_parent = p.ID WHERE p.post_name LIKE 'perfdbc-large-parent-%'" );
 		$wpdb->query( "DELETE FROM {$wpdb->posts} WHERE post_name LIKE 'perfdbc-large-parent-%'" );
+		foreach ( array( $wpdb->postmeta, $wpdb->commentmeta, $wpdb->termmeta ) as $table ) {
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE meta_key = %s", self::ORPHAN_KEY ) );
+		}
 		wp_cache_flush();
 	}
 
@@ -176,14 +219,25 @@ trait LargeData {
 	private static $rows_before_class = array();
 
 	/**
+	 * Row counts of the tables the fixture writes to.
+	 *
+	 * @return array<string, int>
+	 */
+	private static function all_rows(): array {
+		global $wpdb;
+		$rows = array();
+		foreach ( array( 'posts', 'options', 'postmeta', 'commentmeta', 'termmeta' ) as $name ) {
+			$rows[ $name ] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->$name}" );
+		}
+		return $rows;
+	}
+
+	/**
 	 * Call from set_up_before_class().
 	 */
 	private static function remember_rows(): void {
 		global $wpdb;
-		self::$rows_before_class = array(
-			'posts'   => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts}" ),
-			'options' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options}" ),
-		);
+		self::$rows_before_class = self::all_rows();
 	}
 
 	/**
@@ -193,10 +247,7 @@ trait LargeData {
 	 */
 	private static function assert_nothing_left(): void {
 		global $wpdb;
-		$after = array(
-			'posts'   => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts}" ),
-			'options' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options}" ),
-		);
+		$after = self::all_rows();
 		if ( $after !== self::$rows_before_class ) {
 			throw new \PHPUnit\Framework\AssertionFailedError( 'The large-data fixture left rows behind: ' . wp_json_encode( $after ) . ' instead of ' . wp_json_encode( self::$rows_before_class ) );
 		}
