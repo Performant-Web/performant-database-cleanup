@@ -213,6 +213,7 @@ What v0.1 does, all of it free.
 | 8 | `Kinds\ExpiredTransients` | Kind (d), including the object-cache case | 4 |
 | 9 | `Kinds\SpamComments` | Kind (e) | 4 |
 | 10 | `Kinds\TrashedComments` | Kind (f) | 4 |
+| 11a | `Kinds\OrphanedMeta` | Kind (g), orphaned meta, v0.3 | 4 |
 | 11 | `Count\Ticket` | Stores a count (kind, number, cutoff time, user, expiry) and checks it on delete | 4 |
 | 12 | `Run\Cleaner` | The batch callback for the job runner: takes ids from a kind, deletes through WordPress functions, stops at the ticket's number | 4, 11, C5 |
 | 13 | `Run\Reminder` | The first-run backup reminder and its stored flag | none |

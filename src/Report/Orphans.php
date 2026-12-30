@@ -108,12 +108,13 @@ class Orphans {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A capped count, read on demand; no caching wanted.
 		$count = $wpdb->get_var(
 			$wpdb->prepare(
-				'SELECT COUNT(*) FROM ( SELECT m.meta_id FROM %i m LEFT JOIN %i p ON p.%i = m.%i WHERE p.%i IS NULL LIMIT %d ) t',
+				'SELECT COUNT(*) FROM ( SELECT m.meta_id FROM %i m LEFT JOIN %i p ON p.%i = m.%i WHERE p.%i IS NULL AND m.%i <> 0 LIMIT %d ) t',
 				$meta_table,
 				$parent_table,
 				$parent_key,
 				$meta_key,
 				$parent_key,
+				$meta_key,
 				static::CAP
 			)
 		);

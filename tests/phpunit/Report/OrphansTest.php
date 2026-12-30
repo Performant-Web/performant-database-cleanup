@@ -84,6 +84,35 @@ class OrphansTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_object_id_zero_is_not_counted() {
+		global $wpdb;
+		$this->seed();
+		$tables = array(
+			$wpdb->postmeta    => 'post_id',
+			$wpdb->commentmeta => 'comment_id',
+			$wpdb->termmeta    => 'term_id',
+		);
+		foreach ( $tables as $table => $column ) {
+			$wpdb->insert(
+				$table,
+				array(
+					$column      => 0,
+					'meta_key'   => 'zero',
+					'meta_value' => '1',
+				)
+			);
+		}
+
+		$this->assertSame(
+			array(
+				'postmeta'    => 3,
+				'commentmeta' => 2,
+				'termmeta'    => 1,
+			),
+			Orphans::count()
+		);
+	}
+
 	public function test_count_is_capped_in_the_query_and_reports_it() {
 		$this->seed();
 		$queries = array();
