@@ -148,4 +148,34 @@ abstract class RunTestCase extends WP_UnitTestCase {
 			array_filter( Events::recent( 50 ), static fn( array $e ): bool => 'run' === $e['type'] && 'event' === $e['kind'] )
 		);
 	}
+
+	/**
+	 * Orphaned post, comment and term meta left in the current site's tables, counted with plain SQL (not
+	 * OrphanedMeta, so the test does not trust the code it checks). Object id 0 is not orphaned.
+	 */
+	protected function orphaned_meta_left(): int {
+		global $wpdb;
+
+		$left = 0;
+		foreach (
+			array(
+				array( $wpdb->postmeta, 'post_id', $wpdb->posts, 'ID' ),
+				array( $wpdb->commentmeta, 'comment_id', $wpdb->comments, 'comment_ID' ),
+				array( $wpdb->termmeta, 'term_id', $wpdb->terms, 'term_id' ),
+			) as [ $meta, $column, $parent, $key ]
+		) {
+			$left += (int) $wpdb->get_var( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A live count is never cached.
+				$wpdb->prepare(
+					'SELECT COUNT(*) FROM %i m LEFT JOIN %i p ON p.%i = m.%i WHERE p.%i IS NULL AND m.%i <> 0',
+					$meta,
+					$parent,
+					$key,
+					$column,
+					$key,
+					$column
+				)
+			);
+		}
+		return $left;
+	}
 }

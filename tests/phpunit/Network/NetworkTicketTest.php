@@ -152,4 +152,77 @@ class NetworkTicketTest extends RunTestCase {
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'perfdbc_already_running', $response->get_data()['code'] );
 	}
+
+	/**
+	 * Orphaned post, comment and term meta rows on a site, one per type per call.
+	 *
+	 * @param int $site_id Site.
+	 * @param int $n       How many of each type.
+	 */
+	private function orphans_on( int $site_id, int $n ): void {
+		switch_to_blog( $site_id );
+		for ( $i = 0; $i < $n; $i++ ) {
+			$this->orphan( 'post' );
+			$this->orphan( 'comment' );
+			$this->orphan( 'term' );
+		}
+		restore_current_blog();
+	}
+
+	/**
+	 * Orphaned meta rows still left on a site.
+	 *
+	 * @param int $site_id Site.
+	 */
+	private function orphans_left( int $site_id ): int {
+		switch_to_blog( $site_id );
+		$left = $this->orphaned_meta_left();
+		restore_current_blog();
+		return $left;
+	}
+
+	public function test_orphaned_meta_no_ticket_refuses_and_deletes_nothing(): void {
+		$this->orphans_on( $this->site_b, 1 );
+		$result = ( new Sites() )->start( $this->site_b, 'orphaned_meta', $this->super );
+		$this->assertWPError( $result );
+		$this->assertSame( 'perfdbc_count_first', $result->get_error_code() );
+		$this->assertSame( 3, $this->orphans_left( $this->site_b ) );
+	}
+
+	public function test_orphaned_meta_old_ticket_refuses_and_deletes_nothing(): void {
+		$this->orphans_on( $this->site_b, 1 );
+		switch_to_blog( $this->site_b );
+		Ticket::create( 'orphaned_meta', $this->super, time() - 16 * MINUTE_IN_SECONDS );
+		restore_current_blog();
+		$result = ( new Sites() )->start( $this->site_b, 'orphaned_meta', $this->super );
+		$this->assertWPError( $result );
+		$this->assertSame( 'perfdbc_count_first', $result->get_error_code() );
+		$this->assertSame( 3, $this->orphans_left( $this->site_b ) );
+	}
+
+	public function test_orphaned_meta_another_super_administrators_ticket_refuses(): void {
+		$other = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		grant_super_admin( $other );
+		$this->orphans_on( $this->site_b, 1 );
+		( new Sites() )->count( $this->site_b, 'orphaned_meta', $other );
+		$result = ( new Sites() )->start( $this->site_b, 'orphaned_meta', $this->super );
+		$this->assertWPError( $result );
+		$this->assertSame( 'perfdbc_count_first', $result->get_error_code() );
+		$this->assertSame( 3, $this->orphans_left( $this->site_b ) );
+	}
+
+	public function test_orphaned_meta_ticket_deletes_no_more_than_it_counted(): void {
+		$sites = new Sites();
+		$this->orphans_on( $this->site_b, 2 );
+		$counted = $sites->count( $this->site_b, 'orphaned_meta', $this->super );
+		$this->assertSame( 6, $counted['number'] );
+		$this->orphans_on( $this->site_b, 1 );
+
+		$this->assertTrue( $sites->start( $this->site_b, 'orphaned_meta', $this->super ) );
+		$steps = 0;
+		while ( $steps < 50 && true === $sites->step( $this->site_b, 'orphaned_meta', microtime( true ) + 20 ) ) {
+			++$steps;
+		}
+		$this->assertSame( 3, $this->orphans_left( $this->site_b ) );
+	}
 }
