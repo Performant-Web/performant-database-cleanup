@@ -62,12 +62,12 @@ Read on 2026-12-25 from the WordPress.org plugin API and the review pages; no pl
 | Delete auto-drafts | v0.1 | F3 |
 | Delete trashed posts and comments, and spam comments | v0.1 | F3 |
 | Delete expired transients | v0.1 | F3 |
-| Delete orphaned post, comment and term meta | later: counted and shown, not deleted (§7) | F2 |
+| Delete orphaned post, comment and term meta | v0.1: counted and shown, not deleted (F2). **v0.3:** deleted, as a seventh kind (§7b) | F2, §7b |
 | Show table sizes | v0.1 | F1 |
 | Show what loads on every page (autoload) | v0.1: total and the 20 largest, no switch | F1 |
 | Delete "orphaned" options and tables of inactive plugins | not doing: this is how sites were broken (P1, P2) | §7 |
 | Optimise tables (`OPTIMIZE TABLE`) | not doing: it locks tables and frees little on InnoDB (P4) | §7 |
-| Scheduled clean-ups | later; never in v0.1 | §7 |
+| Scheduled clean-ups | not doing for now (decision on issue #131); revisit after feedback from the first users | §7 |
 | **v0.2:** See every site of a network in one place | v0.2: read-only overview from the network admin | F7 |
 | **v0.2:** Clean the sites of a network without opening each one | v0.2: network-wide runs, one site at a time, each from its own count | F8 |
 
@@ -85,10 +85,10 @@ How these were chosen: people type "database cleaner", "optimize database" and "
 
 On top of STANDARDS §1. Checked against §4: the other cleaners delete more kinds of data; these rules are stricter on purpose, because their one-star reviews are about what they deleted. None limits the core job, which is clearing WordPress's own clutter.
 
-1. **Delete anything that is not on the list in F3.** Six kinds of WordPress object, each defined in F3. No other row, option, table or file is deleted, by any setting, filter or request.
+1. **Delete anything that is not on the list in F3.** Six kinds of WordPress object in v0.1 and v0.2, each defined in F3; seven from v0.3, when orphaned meta is added (§7b). No other row, option, table or file is deleted, by any setting, filter or request.
 2. **Touch another plugin's tables or options** (STANDARDS N9). They may be listed in the report; no query of ours writes to them. Expired transients are the one case that reaches into the options table: they are expired by WordPress's own definition and WordPress deletes them itself.
 3. **Delete without a count shown first.** A run starts only from a count made in the last 15 minutes by the same user, and deletes at most that count (F4).
-4. **Run unasked.** No scheduled or automatic clean-up in v0.1. Nothing runs until an administrator presses the button.
+4. **Run unasked.** No scheduled or automatic clean-up (decision on issue #131). Nothing runs until an administrator presses the button.
 5. **Run one long query.** Every delete is a batch of 500 or fewer rows and 20 seconds or less; every count is capped (§10; STANDARDS N8).
 6. **Change autoload.** The report shows autoload; no button turns it off.
 7. **Cost anything on a normal page load.** No query, script or style on the front end, and none on an admin screen that is not ours (§10).
@@ -109,11 +109,13 @@ What v0.1 does, all of it free.
 | Copy diagnostics | yes (F6) |
 
 **Not doing (v0.1), and why:**
-- **Orphaned meta, term relationships and other "orphans":** counted only; the counting query is the costly part on large tables and deleting them is a separate decision. Later.
+- **Orphaned meta, term relationships and other "orphans":** counted only in v0.1. Decision on issue #131: deleting orphaned post, comment and term meta comes in v0.3 (§7b). Term relationships and other orphans are not planned.
 - **Another plugin's data** (unknown options, other tables, sessions, order drafts): shown, never deleted (Must never 1, 2).
 - **`OPTIMIZE TABLE`:** locks tables and frees little on InnoDB.
-- **Turning autoload off, with an undo list:** can break a plugin. Later.
-- **Scheduled clean-ups, network-wide runs, WooCommerce-specific clean-up:** later.
+- **Turning autoload off, with an undo list:** not doing (decision on issue #131). It can break another plugin (Must never 2 and 6), and WordPress 6.6 and later already stops autoloading large options by itself.
+- **Scheduled clean-ups:** not for now (decision on issue #131). They break Must never 3 and 4. Revisit after feedback from the first users; if yes later, a Pro candidate: weekly, expired transients and spam only, each run capped at its own fresh count and logged.
+- **WooCommerce-specific clean-up** (sessions, order drafts): not doing (decision on issue #131). It is another plugin's data (Must never 2), and WooCommerce has its own tools (WooCommerce → Status → Tools).
+- **Network-wide runs:** v0.2 (§7a).
 - **A backup:** none is made. A reminder is shown before the first real run (F4).
 - **A settings page:** the two settings (revisions age and number kept) sit beside the count button.
 
@@ -126,7 +128,17 @@ What v0.1 does, all of it free.
 | Network admin screen: one row per site with its table size, last counts and job state, read-only | yes (F7) |
 | Count and delete for the six F3 kinds on one chosen site from the network screen, and "Count all sites" and "Delete all counted" one site at a time | yes (F8) |
 
-**Not in v0.2 (later items held for a decision):** deleting orphaned meta, turning autoload off with an undo list, scheduled clean-ups, WooCommerce-specific clean-up. None is built, and Must never 1, 4 and 6 still hold in full.
+**Not in v0.2:** the four items decided on issue #131: orphaned meta deletion (v0.3, §7b), and autoload switch, scheduled clean-ups and WooCommerce clean-up (not doing, §7). Must never 1, 4 and 6 still hold in full in v0.2.
+
+### 7b. Scope of v0.3
+
+**Decision on issue #131:** one addition, free. Nothing is built from this section until the planner files build issues for it.
+
+| Capability | In v0.3 |
+| --- | --- |
+| Delete orphaned meta as a **seventh kind**: only `postmeta`, `commentmeta` and `termmeta` rows whose object id is not 0 and has no row in `posts`, `comments` or `terms` | yes (F9) |
+
+**F9 Delete orphaned meta.** It follows F3 to F5 unchanged: a count first (capped, as F2 shows it today), then a run from that count by the same user within 15 minutes, with the backup reminder and the log. Rows are deleted with `delete_metadata_by_mid()` in batches of 500 or fewer. Rows with object id 0 are never touched. Must never 1 reads "seven kinds" once F9 ships. Tests are written with the build issues (SPEC §12 is extended then).
 
 ## 8. User flows and acceptance criteria
 
@@ -346,7 +358,7 @@ Edge cases to test: no revisions at all; a post with exactly M revisions; a revi
 3. Which post types the kinds act on (§11). Resolved by the developer against the current WordPress release; the planner records it in the issue's Decisions block.
 4. The free and paid split of the competitors above, beyond their review text, was not read (the drafting run had no network). Resolved by the planner before the issues are cut, by reading each plugin's page.
 5. How long a 500-row batch takes on cheap hosting. Resolved by the ci repo's large-fixture test; the budget in §10 is checked there.
-6. **v0.2:** Whether a Site Health block or Copy diagnostics (F6) should also carry a network summary. Not read from any source; the planner asks Mike before an issue is cut.
+6. **v0.2:** Whether a Site Health block or Copy diagnostics (F6) should also carry a network summary. **Decided on issue #131: no.** Each site's own diagnostics block already carries its counts and log, and a network-wide block would read every site's options.
 7. **v0.2:** The best way to list the network's tables by site (`information_schema` grouped by the `{prefix}{blog_id}_` prefix) on a network of thousands of sites, and the page size. Resolved by the developer with a test on a large fixture; 20 is the starting figure.
 8. **v0.2:** Whether the backup reminder of F4 is asked once for the network or once per site. F8 says per site as stored; confirm before building.
 

@@ -8,6 +8,8 @@
 
 **Build order (v0.2):** Milestone 5: `Network\Overview`, `Admin\NetworkScreen` (read only) and the network permission test (F7). Milestone 6: `Network\Sites`, `Admin\NetworkRest`, the one-site-at-a-time queue, and the isolation and ticket tests, which come first (F8).
 
-**Held for a decision, not planned:** deleting orphaned meta, turning autoload off with an undo list, scheduled clean-ups, WooCommerce-specific clean-up (SPEC §7a).
+**Then: v0.3** (SPEC §7b): deleting orphaned post, comment and term meta as a seventh kind (F9). Banked work, `priority:3`.
+
+**Decided against (issue #131):** turning autoload off, scheduled clean-ups (revisit after feedback from the first users), WooCommerce-specific clean-up, and a network summary in Site Health or Copy diagnostics. Not planned.
 
 **Next:** feedback from the first users, then the Pro candidates in SPEC §7 (in the Pro repo, once v0.1 ships).
