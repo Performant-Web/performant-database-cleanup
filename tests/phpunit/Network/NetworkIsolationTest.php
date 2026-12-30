@@ -50,6 +50,18 @@ class NetworkIsolationTest extends RunTestCase {
 		foreach ( array( $this->site_a, $this->site_b ) as $site ) {
 			$this->seed( $site );
 		}
+		switch_to_blog( get_main_site_id() );
+		$this->orphan_each_type();
+		restore_current_blog();
+	}
+
+	/**
+	 * One orphaned meta row in each of post, comment and term meta, in the current site.
+	 */
+	private function orphan_each_type(): void {
+		$this->orphan( 'post' );
+		$this->orphan( 'comment' );
+		$this->orphan( 'term' );
 	}
 
 	/**
@@ -78,6 +90,7 @@ class NetworkIsolationTest extends RunTestCase {
 		);
 		set_transient( 'perfdbc_iso', 'x', 60 );
 		update_option( '_transient_timeout_perfdbc_iso', time() - 3600 );
+		$this->orphan_each_type();
 		restore_current_blog();
 	}
 
@@ -110,12 +123,13 @@ class NetworkIsolationTest extends RunTestCase {
 	}
 
 	public function test_counting_and_running_every_kind_on_a_leaves_b_alone(): void {
-		$sites  = new Sites();
-		$start  = get_current_blog_id();
-		$b_rows = $this->rows( $this->site_b );
-		$main   = $this->events( $start );
-		$b_log  = $this->events( $this->site_b );
-		$a_log  = $this->events( $this->site_a );
+		$sites     = new Sites();
+		$start     = get_current_blog_id();
+		$b_rows    = $this->rows( $this->site_b );
+		$main_rows = $this->rows( get_main_site_id() );
+		$main      = $this->events( $start );
+		$b_log     = $this->events( $this->site_b );
+		$a_log     = $this->events( $this->site_a );
 
 		foreach ( Ticket::KEYS as $kind ) {
 			$this->assertIsArray( $sites->count( $this->site_a, $kind, $this->super ) );
@@ -130,9 +144,46 @@ class NetworkIsolationTest extends RunTestCase {
 		}
 
 		$this->assertSame( $b_rows, $this->rows( $this->site_b ) );
+		$this->assertSame( $main_rows, $this->rows( get_main_site_id() ) );
 		$this->assertSame( $a_log + count( Ticket::KEYS ), $this->events( $this->site_a ) );
 		$this->assertSame( $b_log, $this->events( $this->site_b ) );
 		$this->assertSame( $main, $this->events( $start ) );
+		switch_to_blog( $this->site_a );
+		$left = $this->orphaned_meta_left();
+		restore_current_blog();
+		$this->assertSame( 0, $left, 'Orphaned meta left on site A after running every kind on it.' );
+	}
+
+	/**
+	 * Only the chosen site's orphaned meta is counted: B's and the main site's rows are not in A's count.
+	 */
+	public function test_orphaned_meta_count_on_a_is_only_a(): void {
+		$counted = ( new Sites() )->count( $this->site_a, 'orphaned_meta', $this->super );
+		$this->assertSame( 3, $counted['number'] );
+		$counted = ( new Sites() )->count( $this->site_b, 'orphaned_meta', $this->super );
+		$this->assertSame( 3, $counted['number'] );
+	}
+
+	/**
+	 * Running orphaned meta on A deletes A's rows only; B's and the main site's stay (SPEC F9).
+	 */
+	public function test_running_orphaned_meta_on_a_leaves_b_and_main_alone(): void {
+		$sites     = new Sites();
+		$b_rows    = $this->rows( $this->site_b );
+		$main_rows = $this->rows( get_main_site_id() );
+		$sites->count( $this->site_a, 'orphaned_meta', $this->super );
+		$this->assertTrue( $sites->start( $this->site_a, 'orphaned_meta', $this->super ) );
+		$steps = 0;
+		while ( $steps++ < 50 && true === $sites->step( $this->site_a, 'orphaned_meta', microtime( true ) + 20 ) ) {
+			continue;
+		}
+		switch_to_blog( $this->site_a );
+		$left = $this->orphaned_meta_left();
+		restore_current_blog();
+
+		$this->assertSame( 0, $left );
+		$this->assertSame( $b_rows, $this->rows( $this->site_b ) );
+		$this->assertSame( $main_rows, $this->rows( get_main_site_id() ) );
 	}
 
 	/**
