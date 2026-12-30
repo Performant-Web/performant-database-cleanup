@@ -216,7 +216,7 @@ final class Screen {
 			if ( 'postmeta' === $name ) {
 				echo '<td rowspan="3">';
 				self::count_button( 'orphans', __( 'Count orphaned data', 'performant-database-cleanup' ) );
-				echo '<p>' . esc_html__( 'Counted only. This version does not delete orphaned data.', 'performant-database-cleanup' ) . '</p></td>';
+				echo '<p>' . esc_html__( 'Shown per table. To delete them, count and delete Orphaned meta above.', 'performant-database-cleanup' ) . '</p></td>';
 			}
 			echo '</tr>';
 		}

@@ -59,13 +59,26 @@
 			const list = addExtra( row, 'ul' );
 			data.examples.slice( 0, 5 ).forEach( ( ex ) => {
 				const item = document.createElement( 'li' );
-				item.textContent = sprintf(
-					/* translators: 1: title, 2: type, 3: date. */
-					__( '%1$s (%2$s, %3$s)', 'performant-database-cleanup' ),
-					ex.title,
-					ex.type,
-					ex.date
-				);
+				if ( ex.date ) {
+					item.textContent = sprintf(
+						/* translators: 1: title, 2: type, 3: date. */
+						__(
+							'%1$s (%2$s, %3$s)',
+							'performant-database-cleanup'
+						),
+						ex.title,
+						ex.type,
+						ex.date
+					);
+				} else {
+					// Some kinds have no date; an empty slot would print as "()" or a trailing comma.
+					item.textContent = sprintf(
+						/* translators: 1: title (a meta key), 2: type, e.g. Post meta. */
+						__( '%1$s (%2$s)', 'performant-database-cleanup' ),
+						ex.title,
+						ex.type
+					);
+				}
 				list.appendChild( item );
 			} );
 		}
