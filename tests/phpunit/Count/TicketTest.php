@@ -46,9 +46,35 @@ class TicketTest extends WP_UnitTestCase {
 
 	public function test_kinds_in_f3_order() {
 		$this->assertSame(
-			array( 'revisions', 'auto_drafts', 'trashed_posts', 'expired_transients', 'spam_comments', 'trashed_comments' ),
+			array( 'revisions', 'auto_drafts', 'trashed_posts', 'expired_transients', 'spam_comments', 'trashed_comments', 'orphaned_meta' ),
 			array_keys( Ticket::kinds() )
 		);
+		$this->assertSame( Ticket::KEYS, array_keys( Ticket::kinds() ) );
+		$this->assertSame( Ticket::KEYS, array_keys( Ticket::labels() ) );
+	}
+
+	public function test_filter_can_remove_orphaned_meta() {
+		add_filter(
+			'perfdbc_kinds',
+			function ( $kinds ) {
+				unset( $kinds['orphaned_meta'] );
+				return $kinds;
+			}
+		);
+		$this->assertNull( Ticket::kind( 'orphaned_meta' ) );
+		$this->assertArrayNotHasKey( 'orphaned_meta', Ticket::labels() );
+		$this->assertSame( 'perfdbc_unknown_kind', Ticket::create( 'orphaned_meta', 1 )->get_error_code() );
+	}
+
+	public function test_orphaned_meta_run_needs_this_users_fresh_ticket() {
+		$now = time();
+		$this->assertSame( 'perfdbc_count_first', Ticket::check( 'orphaned_meta', 7, $now )->get_error_code() );
+
+		$counted = Ticket::create( 'orphaned_meta', 7, $now );
+		$this->assertSame( 'orphaned_meta', $counted['kind'] );
+		$this->assertSame( 7, Ticket::check( 'orphaned_meta', 7, $now + 100 )['user'] );
+		$this->assertSame( 'perfdbc_count_first', Ticket::check( 'orphaned_meta', 8, $now + 100 )->get_error_code() );
+		$this->assertSame( 'perfdbc_count_first', Ticket::check( 'orphaned_meta', 7, $now + 901 )->get_error_code() );
 	}
 
 	public function test_filter_can_remove_a_kind() {
@@ -98,7 +124,7 @@ class TicketTest extends WP_UnitTestCase {
 		$kinds = Ticket::kinds();
 		$this->assertArrayNotHasKey( 'extra', $kinds );
 		$this->assertArrayNotHasKey( 'revisions', $kinds );
-		$this->assertCount( 5, $kinds );
+		$this->assertCount( 6, $kinds );
 	}
 
 	public function test_create_stores_ticket_and_counts() {

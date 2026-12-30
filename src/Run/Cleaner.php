@@ -1,6 +1,6 @@
 <?php
 /**
- * The six clean-up jobs: delete in batches through WordPress, stop at the count (SPEC §8 F4, F5, §9 component 12).
+ * The seven clean-up jobs: delete in batches through WordPress, stop at the count (SPEC §8 F4, F5, §9 component 12).
  *
  * @package Performant\DatabaseCleanup
  */
@@ -16,11 +16,12 @@ use Throwable;
 
 /**
  * One job per kind, named `clean_<kind>`. One step deletes at most one batch (500 rows), then the runner
- * schedules the next. There is no hand-written DELETE for posts or comments: WordPress's own functions run.
+ * schedules the next. There is no hand-written DELETE for posts, comments or meta: WordPress's own functions run.
  */
 final class Cleaner {
 
 	const MAX_BATCH       = 500;
+	const META_TYPES      = array( 'post', 'comment', 'term' );
 	const MEMORY_FRACTION = 0.8;
 
 	/**
@@ -168,7 +169,7 @@ final class Cleaner {
 	 * Delete one row through WordPress.
 	 *
 	 * @param Kind       $kind The kind.
-	 * @param int|string $id   Id, or the timeout option name of a transient.
+	 * @param int|string $id   Id, `<type>:<meta_id>` for meta, or the timeout option name of a transient.
 	 * @return string|null Why it failed, null on success.
 	 */
 	private static function delete( Kind $kind, $id ): ?string {
@@ -178,6 +179,8 @@ final class Cleaner {
 				$ok = (bool) wp_delete_post( (int) $id, true );
 			} elseif ( 'comment' === $type ) {
 				$ok = (bool) wp_delete_comment( (int) $id, true );
+			} elseif ( 'meta' === $type ) {
+				$ok = self::delete_meta_row( (string) $id );
 			} else {
 				$ok = self::delete_transient_rows( (string) $id );
 			}
@@ -204,13 +207,27 @@ final class Cleaner {
 	}
 
 	/**
+	 * Delete one orphaned meta row by its meta_id. Only post, comment and term meta: any other type, or an id that
+	 * is not a whole number, is a failure and deletes nothing.
+	 *
+	 * @param string $id `<type>:<meta_id>`, as OrphanedMeta::ids() gives it.
+	 */
+	private static function delete_meta_row( string $id ): bool {
+		$parts = explode( ':', $id, 2 );
+		if ( 2 !== count( $parts ) || ! in_array( $parts[0], self::META_TYPES, true ) || ! ctype_digit( $parts[1] ) ) {
+			return false;
+		}
+		return delete_metadata_by_mid( $parts[0], (int) $parts[1] );
+	}
+
+	/**
 	 * The cause text for a row WordPress did not delete.
 	 *
 	 * @param string     $type Object type.
 	 * @param int|string $id   Id.
 	 */
 	private static function not_deleted( string $type, $id ): string {
-		/* translators: 1: object type (post, comment, transient), 2: its id. */
+		/* translators: 1: object type (post, comment, transient, meta), 2: its id. */
 		return sprintf( __( 'WordPress did not delete %1$s %2$s; a plugin or theme hooked to its deletion may have stopped it.', 'performant-database-cleanup' ), $type, $id );
 	}
 

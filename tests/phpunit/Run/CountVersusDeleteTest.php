@@ -76,4 +76,32 @@ class CountVersusDeleteTest extends RunTestCase {
 		$this->assertSame( 5, $this->runs()[0]['data']['removed'] );
 		$this->assertSame( 'done', $this->runs()[0]['data']['result'] );
 	}
+
+	public function test_orphaned_meta_stops_at_the_count_lowest_meta_ids_in_table_order() {
+		$rows = array();
+		foreach ( array( 'post', 'post', 'post', 'comment', 'comment', 'term', 'term' ) as $type ) {
+			$rows[] = array( $type, $this->orphan( $type ) );
+		}
+		$this->assertSame( 7, $this->count_and_start( 'orphaned_meta' ) );
+		foreach ( array( 'post', 'comment', 'term' ) as $type ) {
+			$rows[] = array( $type, $this->orphan( $type ) );
+		}
+
+		$this->step_to_end( 'orphaned_meta' );
+
+		// Table order (post, comment, term), then lowest meta_id: the run takes the first seven of that order.
+		$order = array_flip( array( 'post', 'comment', 'term' ) );
+		usort( $rows, static fn( array $a, array $b ): int => array( $order[ $a[0] ], $a[1] ) <=> array( $order[ $b[0] ], $b[1] ) );
+		foreach ( $rows as $i => $row ) {
+			$this->assertSame( $i >= 7, $this->meta_exists( $row[0], $row[1] ), "Row {$i} ({$row[0]} meta {$row[1]})." );
+		}
+		$this->assertSame(
+			array(
+				'kind'    => 'orphaned_meta',
+				'removed' => 7,
+				'result'  => 'done',
+			),
+			$this->runs()[0]['data']
+		);
+	}
 }

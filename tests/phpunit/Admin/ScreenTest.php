@@ -180,7 +180,8 @@ class ScreenTest extends WP_UnitTestCase {
 	public function test_uncounted_kinds_say_so() {
 		$html = $this->render();
 		$this->assertStringContainsString( '<h2>Clean up</h2>', $html );
-		$this->assertSame( 9, substr_count( $html, 'Not counted yet' ) );
+		// The seven kinds of the closed list and the three orphan report rows.
+		$this->assertSame( 10, substr_count( $html, 'Not counted yet' ) );
 		$this->assertStringNotContainsString( 'perfdbc-delete', $html );
 	}
 

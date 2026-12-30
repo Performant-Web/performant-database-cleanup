@@ -12,7 +12,7 @@ use Performant\DatabaseCleanup\Kinds\Revisions;
 use Performant\DatabaseCleanup\Report\Autoload;
 
 /**
- * Versions, the two settings, the six counts, the autoload total, problems and the last 20 log lines. No option
+ * Versions, the two settings, the seven counts, the autoload total, problems and the last 20 log lines. No option
  * values, titles, user data or table names (SPEC §13). Nothing is sent anywhere: the owner pastes it.
  * Not translated on purpose: support reads it in one language.
  */
@@ -112,7 +112,7 @@ final class Diagnostics {
 	}
 
 	/**
-	 * The six last counts.
+	 * The seven last counts.
 	 *
 	 * @return array<string, array{ label: string, value: string }>
 	 */

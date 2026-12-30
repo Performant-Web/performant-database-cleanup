@@ -126,6 +126,60 @@ class RestRunTest extends RunTestCase {
 		$this->assertSame( 'rest_invalid_param', $response->get_data()['code'] );
 	}
 
+	public function test_count_then_run_orphaned_meta_deletes_the_counted_rows() {
+		$ids  = array(
+			'post'    => $this->orphan( 'post' ),
+			'comment' => $this->orphan( 'comment' ),
+			'term'    => $this->orphan( 'term' ),
+		);
+		$live = self::factory()->post->create();
+		add_post_meta( $live, 'kept', 'v' );
+
+		$count = $this->call( 'POST', 'count', array( 'kind' => 'orphaned_meta' ) );
+		$this->assertSame( 200, $count->get_status() );
+		$this->assertSame( 3, $count->get_data()['number'] );
+		$run = $this->call( 'POST', 'run', array( 'kind' => 'orphaned_meta' ) );
+		$this->assertSame( 202, $run->get_status() );
+		$this->step_to_end( 'orphaned_meta' );
+
+		foreach ( $ids as $type => $meta_id ) {
+			$this->assertFalse( $this->meta_exists( $type, $meta_id ), "{$type} meta {$meta_id} remains." );
+		}
+		$this->assertSame( 'v', get_post_meta( $live, 'kept', true ) );
+		$this->assertSame( 'done', $this->runs()[0]['data']['result'] );
+		$this->assertSame( 3, $this->runs()[0]['data']['removed'] );
+	}
+
+	/**
+	 * An id whose type is not post, comment or term is a failure, never a delete.
+	 *
+	 * @dataProvider bad_meta_ids
+	 * @param string $id Id as the kind would give it.
+	 */
+	public function test_a_meta_id_of_another_type_fails_and_deletes_nothing( string $id ) {
+		$user_meta = add_user_meta( $this->admin, 'kept', 'v' );
+		$post_meta = $this->orphan( 'post' );
+		$id        = str_replace( array( '{user}', '{post}' ), array( (string) $user_meta, (string) $post_meta ), $id );
+
+		$delete = new \ReflectionMethod( \Performant\DatabaseCleanup\Run\Cleaner::class, 'delete' );
+		$delete->setAccessible( true );
+		$problem = $delete->invoke( null, Ticket::kind( 'orphaned_meta' ), $id );
+
+		$this->assertIsString( $problem );
+		$this->assertSame( 'v', get_user_meta( $this->admin, 'kept', true ) );
+		$this->assertTrue( $this->meta_exists( 'post', $post_meta ) );
+	}
+
+	public function bad_meta_ids(): array {
+		return array(
+			'user'    => array( 'user:{user}' ),
+			'site'    => array( 'site:{post}' ),
+			'no type' => array( '{post}' ),
+			'empty'   => array( 'post:' ),
+			'not int' => array( 'post:{post}x' ),
+		);
+	}
+
 	public function bad_kinds(): array {
 		return array(
 			'orphans'    => array( 'orphans' ),

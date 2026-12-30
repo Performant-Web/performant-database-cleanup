@@ -5,17 +5,17 @@
  * @package Performant\DatabaseCleanup
  */
 
-// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders -- Test code: it builds and reads rows directly; table names come from $wpdb.
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL, WordPress.DB.PreparedSQLPlaceholders, WordPress.DB.SlowDBQuery -- Test code: it builds and reads rows directly; table names come from $wpdb.
 
 namespace Performant\DatabaseCleanup\Tests\Fixtures;
 
 use Performant\DatabaseCleanup\Count\Ticket;
 
 /**
- * WordPress's own clutter beside another plugin's data, and a run of the six kinds written without the Cleaner.
+ * WordPress's own clutter beside another plugin's data, and a run of the seven kinds written without the Cleaner.
  *
  * Until Run\Cleaner exists, run_all_kinds() deletes the way SPEC F4 requires: wp_delete_post(), wp_delete_comment(),
- * delete_transient(). The Cleaner's issue switches both tests to it.
+ * delete_transient(), delete_metadata_by_mid(). The Cleaner's issue switches both tests to it.
  */
 trait OtherPluginData {
 
@@ -48,7 +48,7 @@ trait OtherPluginData {
 		private $registered_simulated_types = false;
 
 	/**
-	 * Rows the six kinds match in the fixture, by kind key.
+	 * Rows the seven kinds match in the fixture, by kind key.
 	 *
 	 * @var array<string, int>
 	 */
@@ -59,6 +59,7 @@ trait OtherPluginData {
 		'expired_transients' => 2,
 		'spam_comments'      => 1,
 		'trashed_comments'   => 1,
+		'orphaned_meta'      => 6,
 	);
 
 	private function register_other_plugin_types(): void {
@@ -135,6 +136,7 @@ trait OtherPluginData {
 		update_option( '_transient_timeout_perfdbc_fixture_b', time() - 200 );
 		$this->make_comment( $parent, 'spam' );
 		$this->make_comment( $parent, 'trash', 'comment', 31 );
+		$this->build_meta_fixture( $parent );
 
 		// Another plugin's data.
 		$table = $wpdb->prefix . 'otherplugin_data';
@@ -154,6 +156,58 @@ trait OtherPluginData {
 		$this->make_post( 'otherplugin_item', 'publish' );
 		$this->make_post( 'otherplugin_item', 'publish' );
 		$this->make_post( 'attachment', 'trash', 40 );
+	}
+
+	/**
+	 * Two orphans in each meta table (one with another plugin's key: the parent is missing, so it goes), and the
+	 * meta rows that must stay: of a live post, comment and term, with object id 0, and usermeta.
+	 *
+	 * @param int $post_id A live post.
+	 */
+	private function build_meta_fixture( int $post_id ): void {
+		global $wpdb;
+
+		$comment = $this->make_comment( $post_id, '1' );
+		$term    = (int) wp_insert_term( 'Fixture term ' . wp_generate_password( 6, false ), 'category' )['term_id'];
+		add_post_meta( $post_id, 'otherplugin_keep', 'v' );
+		add_comment_meta( $comment, 'otherplugin_keep', 'v' );
+		add_term_meta( $term, 'otherplugin_keep', 'v' );
+		add_user_meta( 1, 'otherplugin_keep', 'v' );
+
+		$tables = array(
+			array( $wpdb->postmeta, 'post_id' ),
+			array( $wpdb->commentmeta, 'comment_id' ),
+			array( $wpdb->termmeta, 'term_id' ),
+		);
+		foreach ( $tables as $i => $table ) {
+			$missing = 990000 + $i;
+			$this->insert_meta( $table[0], $table[1], $missing, 'orphan', 'x' );
+			$this->insert_meta( $table[0], $table[1], $missing, 'otherplugin_orphan', 'x' );
+			$this->insert_meta( $table[0], $table[1], 0, 'otherplugin_keep', 'zero' );
+		}
+		$this->insert_meta( $wpdb->usermeta, 'user_id', 990000, 'otherplugin_keep', 'x' );
+	}
+
+	/**
+	 * One meta row, inserted directly: WordPress's API cannot make a row whose parent is missing.
+	 *
+	 * @param string $table     Meta table.
+	 * @param string $column    Object column.
+	 * @param int    $object_id Object id.
+	 * @param string $key       Meta key.
+	 * @param string $value     Meta value.
+	 */
+	private function insert_meta( string $table, string $column, int $object_id, string $key, string $value ): void {
+		global $wpdb;
+
+		$wpdb->insert(
+			$table,
+			array(
+				$column      => $object_id,
+				'meta_key'   => $key,
+				'meta_value' => $value,
+			)
+		);
 	}
 
 	/**
@@ -267,6 +321,10 @@ trait OtherPluginData {
 				'%' . $wpdb->esc_like( '_transient_timeout_otherplugin_' ) . '%'
 			)
 		);
+		foreach ( array( 'postmeta', 'commentmeta', 'termmeta' ) as $name ) {
+			$snapshot[ "meta:{$name}:otherplugin_keep" ] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->$name} WHERE meta_key = 'otherplugin_keep'" );
+		}
+		$snapshot['usermeta'] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->usermeta}" );
 		ksort( $snapshot );
 		return $snapshot;
 	}
@@ -302,7 +360,7 @@ trait OtherPluginData {
 	}
 
 	/**
-	 * Run every kind in F3 order: batches of 500 ids until none are left, each deleted through WordPress's functions.
+	 * Run every kind in F3 order (orphaned meta last): batches of 500 ids until none are left, each deleted through WordPress's functions.
 	 *
 	 * @param int $now Unix time.
 	 */
@@ -328,7 +386,10 @@ trait OtherPluginData {
 	 * @param int|string $id   Id, or the timeout option name for a transient.
 	 */
 	private function delete_one( string $type, $id ): void {
-		if ( 'post' === $type ) {
+		if ( 'meta' === $type ) {
+			list( $meta_type, $meta_id ) = explode( ':', (string) $id, 2 );
+			delete_metadata_by_mid( $meta_type, (int) $meta_id );
+		} elseif ( 'post' === $type ) {
 			wp_delete_post( (int) $id, true );
 		} elseif ( 'comment' === $type ) {
 			wp_delete_comment( (int) $id, true );
