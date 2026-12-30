@@ -185,6 +185,13 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'perfdbc-delete', $html );
 	}
 
+	public function test_orphaned_meta_is_a_clean_up_row_and_orphan_rows_point_to_it() {
+		$html = $this->render();
+		$this->assertMatchesRegularExpression( '/<tr data-kind="orphaned_meta"><td><strong>Orphaned meta<\/strong>/', $html );
+		$this->assertStringContainsString( 'Shown per table. To delete them, count and delete Orphaned meta above.', $html );
+		$this->assertStringNotContainsString( 'This version does not delete', $html );
+	}
+
 	public function test_capped_count_reads_or_more() {
 		update_option(
 			'perfdbc_counts',
