@@ -28,11 +28,18 @@ class NetworkOverviewTest extends WP_UnitTestCase {
 	private array $blogs = array();
 
 	/**
-	 * Whether the test ran CREATE TABLE, which commits and so needs cleaning up in tear_down().
+	 * Name of the probe table the test created (DDL commits, so tear_down() drops it), or null.
+	 *
+	 * @var string|null
+	 */
+	private ?string $probe = null;
+
+	/**
+	 * Whether the test switched the harness off to get real tables (which commit, so tear_down() deletes its sites).
 	 *
 	 * @var bool
 	 */
-	private bool $probe_created = false;
+	private bool $real_tables = false;
 
 	public function set_up(): void {
 		parent::set_up();
@@ -231,19 +238,49 @@ class NetworkOverviewTest extends WP_UnitTestCase {
 
 	public function tear_down(): void {
 		global $wpdb;
-		if ( $this->probe_created ) {
-			// DDL commits, so the probe is dropped here, outside the rollback.
-			$wpdb->query( 'DROP TABLE IF EXISTS perfdbc_probe_other' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		if ( null !== $this->probe ) {
+			$wpdb->query( "DROP TABLE IF EXISTS `{$this->probe}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Name is the base prefix and a site id.
+		}
+		if ( $this->real_tables ) {
+			// Real tables commit, so the sites this test made are deleted here, with their tables.
+			foreach ( $this->blogs as $id ) {
+				wpmu_delete_blog( $id, true );
+			}
 		}
 		parent::tear_down();
+	}
+
+	/**
+	 * Create the probe: about 2 MB of rows in a table named by the caller.
+	 *
+	 * @param string $name Table name.
+	 */
+	private function create_probe( string $name ): void {
+		global $wpdb;
+
+		$this->probe = $name;
+		$wpdb->query( "DROP TABLE IF EXISTS `{$name}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Name is the base prefix and a site id.
+		// CREATE ... SELECT is DDL, so its rows commit with it; a plain INSERT inside the test's transaction may not
+		// show in information_schema.
+		$wpdb->query( "CREATE TABLE `{$name}` SELECT REPEAT('x', 2000) AS v FROM information_schema.COLUMNS a CROSS JOIN information_schema.COLUMNS b LIMIT 1000" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Name is the base prefix and a site id.
+		$this->assertSame( '', $wpdb->last_error, 'Probe table write failed.' );
+
+		// MySQL 8 caches information_schema sizes; expiry 0 reads them fresh. MariaDB has no such variable, so its
+		// error is suppressed and ANALYZE alone refreshes the size.
+		$suppressed = $wpdb->suppress_errors( true );
+		$wpdb->query( 'SET SESSION information_schema_stats_expiry = 0' );
+		$wpdb->suppress_errors( $suppressed );
+		$wpdb->last_error = '';
+		$wpdb->query( "ANALYZE TABLE `{$name}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Name is the base prefix and a site id.
 	}
 
 	/**
 	 * Bytes of every table in the schema whose name starts with a prefix, from information_schema.
 	 *
 	 * @param string $prefix Table prefix (not a LIKE pattern).
+	 * @return array<string, int> Table name => bytes.
 	 */
-	private function bytes_with_prefix( string $prefix ): int {
+	private function table_sizes( string $prefix ): array {
 		global $wpdb;
 		$rows  = $wpdb->get_results(
 			$wpdb->prepare(
@@ -253,49 +290,73 @@ class NetworkOverviewTest extends WP_UnitTestCase {
 			),
 			ARRAY_A
 		);
-		$bytes = 0;
+		$sizes = array();
 		foreach ( $rows as $row ) {
 			if ( str_starts_with( $row['TABLE_NAME'], $prefix ) ) {
-				$bytes += (int) $row['bytes'];
+				$sizes[ $row['TABLE_NAME'] ] = (int) $row['bytes'];
+			}
+		}
+		return $sizes;
+	}
+
+	/**
+	 * Bytes of the main site's tables by the test's own rule: base-prefix tables that are neither network tables
+	 * nor another site's. The probe, named with a base prefix, is one of them.
+	 */
+	private function main_bytes(): int {
+		global $wpdb;
+		$global = $wpdb->tables( 'global' );
+		$other  = '/^' . preg_quote( $wpdb->base_prefix, '/' ) . '[0-9]+_/';
+		$bytes  = 0;
+		foreach ( $this->table_sizes( $wpdb->base_prefix ) as $name => $size ) {
+			if ( ! in_array( $name, $global, true ) && 1 !== preg_match( $other, $name ) ) {
+				$bytes += $size;
 			}
 		}
 		return $bytes;
 	}
 
+	/**
+	 * Every listed site, from both pages: 30 live sites span two pages.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function all_rows(): array {
+		return array_merge( ( new Overview() )->page( 1 )['sites'], ( new Overview() )->page( 2 )['sites'] );
+	}
+
 	public function test_each_site_row_holds_only_its_own_tables() {
 		global $wpdb;
-
-		// A table in the same schema that is no site's: it must be in no row. DDL and ANALYZE commit, so
-		// this runs before the sites are made; the sites then stay inside the test's rollback.
-		$this->probe_created = true;
-		$wpdb->query( 'DROP TABLE IF EXISTS perfdbc_probe_other' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		$wpdb->query( 'CREATE TABLE perfdbc_probe_other (v LONGTEXT)' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		$row = "('" . str_repeat( 'x', 2000 ) . "')";
-		$wpdb->query( 'INSERT INTO perfdbc_probe_other (v) VALUES ' . implode( ',', array_fill( 0, 1000, $row ) ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		$this->assertSame( '', $wpdb->last_error, 'Probe table write failed.' );
-		$wpdb->query( 'ANALYZE TABLE perfdbc_probe_other' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		// The harness turns CREATE TABLE into temporary tables, which information_schema does not list: every size
+		// read 0 and these checks passed for any value. This test needs real tables; tear_down() deletes its sites.
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$this->real_tables = true;
 		$this->make_sites();
 
-		$page    = ( new Overview() )->page( 1 );
-		$main    = $wpdb->base_prefix;
+		// The probe's name starts with a two-digit site's prefix minus its underscore (wp_12x_probe, not wp_12_),
+		// so a loose prefix match would count it for that site. The name needs a site id, so the sites come first.
+		$two = array_values( array_filter( array_column( $this->all_rows(), 'id' ), static fn( int $id ) => $id >= 10 && $id <= 99 ) );
+		$this->assertNotEmpty( $two, 'A two-digit site id must exist.' );
+		$name = $wpdb->base_prefix . $two[0] . 'x_probe';
+		$this->create_probe( $name );
+		$this->assertGreaterThan( 0, array_sum( $this->table_sizes( $name ) ), 'The probe reads 0 bytes, so the checks below would pass for any sizes.' );
+
+		$rows    = $this->all_rows();
+		$main_id = get_main_site_id();
 		$checked = array();
-		foreach ( $page['sites'] as $row ) {
-			if ( $main === $wpdb->get_blog_prefix( $row['id'] ) ) {
+		foreach ( $rows as $row ) {
+			if ( $main_id === $row['id'] ) {
 				continue;
 			}
 			$checked[] = $row['id'];
-			$expected  = $this->bytes_with_prefix( $wpdb->get_blog_prefix( $row['id'] ) ) / MB_IN_BYTES;
+			$expected  = array_sum( $this->table_sizes( $wpdb->get_blog_prefix( $row['id'] ) ) ) / MB_IN_BYTES;
 			$this->assertEqualsWithDelta( $expected, $row['size_mb'], 0.051, 'Site ' . $row['id'] );
 		}
-		$this->assertNotEmpty( $checked, 'A site other than the main site is on the first page.' );
-		$this->assertNotEmpty(
-			array_filter( $checked, static fn( int $id ) => $id >= 10 && $id <= 99 ),
-			'A two-digit site id is needed so that prefixes like wp_1_ and wp_12_ both exist; checked ids: ' . implode( ',', $checked )
-		);
+		$this->assertContains( $two[0], $checked, 'The two-digit site is checked.' );
 
-		// The probe holds 1000 rows. Its bytes read as 0 from information_schema here, so only its presence is
-		// asserted; the per-site byte checks above are what keep it out of every row.
-		$this->assertSame( 1000, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM perfdbc_probe_other' ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		// Without this, a bug that gave the main site other sites' or network tables (global tables) would pass.
+		$this->assertEqualsWithDelta( $this->main_bytes() / MB_IN_BYTES, $this->row( array( 'sites' => $rows ), $main_id )['size_mb'], 0.051, 'Main site row' );
 	}
 
 	public function test_a_deleted_site_is_not_listed() {
