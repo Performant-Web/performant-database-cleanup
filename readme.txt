@@ -1,4 +1,5 @@
 === Performant Database Cleanup ===
+Contributors: performantweb
 Tags: database cleanup, revisions, transients, autoload, optimize database
 Requires at least: 6.8
 Tested up to: 7.2
