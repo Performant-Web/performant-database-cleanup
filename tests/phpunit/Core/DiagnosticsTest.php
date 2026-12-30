@@ -122,4 +122,28 @@ class DiagnosticsTest extends WP_UnitTestCase {
 			$this->assertSame( $field['value'], $section['fields'][ $key ]['value'] );
 		}
 	}
+
+	public function test_seven_count_lines_and_no_meta_keys_or_values() {
+		global $wpdb;
+
+		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- An orphan: its post is missing.
+			$wpdb->postmeta,
+			array(
+				'post_id'    => 990000,
+				'meta_key'   => 'diag_secret_key', // phpcs:ignore WordPress.DB.SlowDBQuery
+				'meta_value' => 'diag_secret_value', // phpcs:ignore WordPress.DB.SlowDBQuery
+			)
+		);
+		\Performant\DatabaseCleanup\Count\Ticket::create( 'orphaned_meta', 1 );
+
+		$lines = array_filter( array_keys( Diagnostics::fields() ), static fn( string $key ): bool => 0 === strpos( $key, 'count_' ) );
+		$this->assertSame(
+			array( 'count_revisions', 'count_auto_drafts', 'count_trashed_posts', 'count_expired_transients', 'count_spam_comments', 'count_trashed_comments', 'count_orphaned_meta' ),
+			array_values( $lines )
+		);
+		$text = Diagnostics::text();
+		$this->assertStringContainsString( 'orphaned_meta', $text );
+		$this->assertStringNotContainsString( 'diag_secret_key', $text );
+		$this->assertStringNotContainsString( 'diag_secret_value', $text );
+	}
 }

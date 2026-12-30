@@ -10,6 +10,7 @@ namespace Performant\DatabaseCleanup\Count;
 use Performant\DatabaseCleanup\Kinds\AutoDrafts;
 use Performant\DatabaseCleanup\Kinds\ExpiredTransients;
 use Performant\DatabaseCleanup\Kinds\Kind;
+use Performant\DatabaseCleanup\Kinds\OrphanedMeta;
 use Performant\DatabaseCleanup\Kinds\Revisions;
 use Performant\DatabaseCleanup\Kinds\SpamComments;
 use Performant\DatabaseCleanup\Kinds\TrashedComments;
@@ -25,12 +26,12 @@ class Ticket {
 	const TTL           = 900;
 
 	/**
-	 * The six kind keys, so the Cleaner can register its jobs without building the kinds (no query on a page view).
+	 * The seven kind keys, so the Cleaner can register its jobs without building the kinds (no query on a page view).
 	 */
-	const KEYS = array( 'revisions', 'auto_drafts', 'trashed_posts', 'expired_transients', 'spam_comments', 'trashed_comments' );
+	const KEYS = array( 'revisions', 'auto_drafts', 'trashed_posts', 'expired_transients', 'spam_comments', 'trashed_comments', 'orphaned_meta' );
 
 	/**
-	 * The six kinds in F3 order. `perfdbc_kinds` can remove kinds; anything added or replaced is dropped.
+	 * The seven kinds in F3 order, then (g). `perfdbc_kinds` can remove kinds; anything added or replaced is dropped.
 	 *
 	 * @return array<string, Kind>
 	 */
@@ -39,7 +40,7 @@ class Ticket {
 	}
 
 	/**
-	 * Key => label for the six kinds, without reading perfdbc_settings (the labels do not depend on it), so the
+	 * Key => label for the seven kinds, without reading perfdbc_settings (the labels do not depend on it), so the
 	 * network screen costs no query of its own (SPEC §10). Honours `perfdbc_kinds` like kinds().
 	 *
 	 * @return array<string, string>
@@ -66,6 +67,7 @@ class Ticket {
 			'expired_transients' => new ExpiredTransients(),
 			'spam_comments'      => new SpamComments(),
 			'trashed_comments'   => new TrashedComments(),
+			'orphaned_meta'      => new OrphanedMeta(),
 		);
 
 		$filtered = apply_filters( 'perfdbc_kinds', $own );

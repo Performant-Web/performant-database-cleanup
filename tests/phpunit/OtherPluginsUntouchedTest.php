@@ -5,8 +5,11 @@
  * @package Performant\DatabaseCleanup
  */
 
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL -- Test code reads meta ids directly; the ids are integers.
+
 namespace Performant\DatabaseCleanup\Tests;
 
+use Performant\DatabaseCleanup\Count\Ticket;
 use Performant\DatabaseCleanup\Tests\Fixtures\OtherPluginData;
 use WP_UnitTestCase;
 
@@ -92,24 +95,36 @@ class OtherPluginsUntouchedTest extends WP_UnitTestCase {
 		$this->build_fixture();
 		$tables  = array_values( $wpdb->tables( 'all' ) );
 		$allowed = $this->expired_transient_row_names( time() );
+		$meta    = $this->matched_meta_ids( time() );
+		$live    = get_posts(
+			array(
+				'post_type'   => 'otherplugin_slide',
+				'post_status' => 'publish',
+				'numberposts' => 1,
+				'fields'      => 'ids',
+			)
+		)[0];
+		add_post_meta( $live, 'otherplugin_live', 'v' );
 
 		$this->queries = array();
 		add_filter( 'query', array( $this, 'record_query' ) );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A forbidden write on purpose: the recorder must catch it.
 		$wpdb->query( "DELETE FROM {$wpdb->prefix}otherplugin_data WHERE 1=0" );
 		delete_option( 'otherplugin_settings' );
+		delete_post_meta( $live, 'otherplugin_live' );
 		remove_filter( 'query', array( $this, 'record_query' ) );
 
 		$problems = array();
 		foreach ( $this->queries as $query ) {
-			$problem = $this->problem_with( $query['sql'], $tables, $allowed );
+			$problem = $this->problem_with( $query['sql'], $tables, $allowed, $meta );
 			if ( null !== $problem ) {
 				$problems[] = $problem;
 			}
 		}
-		$this->assertCount( 2, $problems, "The recorder must report both forbidden writes:\n" . implode( "\n", $problems ) );
+		$this->assertCount( 3, $problems, "The recorder must report the three forbidden writes:\n" . implode( "\n", $problems ) );
 		$this->assertStringContainsString( 'otherplugin_data', $problems[0] );
 		$this->assertStringContainsString( 'otherplugin_settings', $problems[1] );
+		$this->assertStringContainsString( $wpdb->postmeta, $problems[2] );
 	}
 
 	/**
@@ -122,6 +137,8 @@ class OtherPluginsUntouchedTest extends WP_UnitTestCase {
 		$allowed = $this->expired_transient_row_names( $now );
 		$this->assertCount( 4, $allowed );
 		$tables = array_values( $wpdb->tables( 'all' ) );
+		$meta   = $this->matched_meta_ids( $now );
+		$this->assertCount( 2, $meta[ $wpdb->termmeta ], 'The orphaned term meta is matched.' );
 
 		$this->queries = array();
 		add_filter( 'query', array( $this, 'record_query' ) );
@@ -134,7 +151,7 @@ class OtherPluginsUntouchedTest extends WP_UnitTestCase {
 		$failures = array();
 		$listed   = array();
 		foreach ( $this->queries as $query ) {
-			$problem = $this->problem_with( $query['sql'], $tables, $allowed );
+			$problem = $this->problem_with( $query['sql'], $tables, $allowed, $meta );
 			if ( null === $problem ) {
 				continue;
 			}
@@ -150,11 +167,12 @@ class OtherPluginsUntouchedTest extends WP_UnitTestCase {
 	/**
 	 * Why a write is not allowed, or null.
 	 *
-	 * @param string             $sql     The query.
-	 * @param array<int, string> $tables  WordPress's tables.
-	 * @param array<int, string> $allowed Option names that were expired transient rows before the run.
+	 * @param string               $sql     The query.
+	 * @param array<int, string>   $tables  WordPress's tables.
+	 * @param array<int, string>   $allowed Option names that were expired transient rows before the run.
+	 * @param array<string, int[]> $meta    Meta ids, by table, the run may delete.
 	 */
-	private function problem_with( string $sql, array $tables, array $allowed ): ?string {
+	private function problem_with( string $sql, array $tables, array $allowed, array $meta ): ?string {
 		global $wpdb;
 
 		if ( preg_match( '/^\s*(ALTER|DROP|TRUNCATE|OPTIMIZE|CREATE)\b/i', $sql ) ) {
@@ -174,6 +192,66 @@ class OtherPluginsUntouchedTest extends WP_UnitTestCase {
 				return "Option {$n[1]} was not an expired transient: {$sql}";
 			}
 		}
+		if ( isset( $meta[ $m[1] ] ) ) {
+			return $this->meta_problem( $sql, $meta[ $m[1] ] );
+		}
 		return null;
+	}
+
+	/**
+	 * Why a write on a meta table is not allowed, or null: only a DELETE by meta_id of a row the count matched.
+	 *
+	 * @param string $sql     The query.
+	 * @param int[]  $allowed Meta ids of that table the run may delete.
+	 */
+	private function meta_problem( string $sql, array $allowed ): ?string {
+		if ( ! preg_match( '/^\s*DELETE\b.*\bWHERE\s+`?meta_id`?\s*(?:=\s*\'?(\d+)\'?|IN\s*\(([\d,\s\']+)\))\s*$/is', $sql, $n ) ) {
+			return 'Meta write not by meta_id: ' . $sql;
+		}
+		$ids = array_map( 'intval', preg_split( '/[\s,\']+/', trim( ( $n[1] ?? '' ) . ' ' . ( $n[2] ?? '' ) ), -1, PREG_SPLIT_NO_EMPTY ) );
+		$bad = array_diff( $ids, $allowed );
+		return array() === $bad ? null : 'Meta rows ' . implode( ', ', $bad ) . ' were not matched: ' . $sql;
+	}
+
+	/**
+	 * Meta ids, by table, a run may delete: the orphans the count matched, and the meta of the posts and comments
+	 * the other kinds matched (WordPress deletes those with their object).
+	 *
+	 * @param int $now Unix time.
+	 * @return array<string, int[]>
+	 */
+	private function matched_meta_ids( int $now ): array {
+		global $wpdb;
+
+		$meta     = array_fill_keys( array( $wpdb->postmeta, $wpdb->commentmeta, $wpdb->termmeta ), array() );
+		$posts    = array();
+		$comments = array();
+		$tables   = array(
+			'post'    => $wpdb->postmeta,
+			'comment' => $wpdb->commentmeta,
+			'term'    => $wpdb->termmeta,
+		);
+		foreach ( Ticket::kinds() as $kind ) {
+			foreach ( $kind->ids( $now, 500 ) as $id ) {
+				if ( 'meta' === $kind->object_type() ) {
+					list( $type, $meta_id )     = explode( ':', (string) $id, 2 );
+					$meta[ $tables[ $type ] ][] = (int) $meta_id;
+				} elseif ( 'post' === $kind->object_type() ) {
+					$posts[] = (int) $id;
+				} elseif ( 'comment' === $kind->object_type() ) {
+					$comments[] = (int) $id;
+				}
+			}
+		}
+		if ( array() !== $posts ) {
+			$in                      = implode( ',', $posts );
+			$comments                = array_merge( $comments, array_map( 'intval', $wpdb->get_col( "SELECT comment_ID FROM {$wpdb->comments} WHERE comment_post_ID IN ({$in})" ) ) );
+			$meta[ $wpdb->postmeta ] = array_merge( $meta[ $wpdb->postmeta ], array_map( 'intval', $wpdb->get_col( "SELECT meta_id FROM {$wpdb->postmeta} WHERE post_id IN ({$in})" ) ) );
+		}
+		if ( array() !== $comments ) {
+			$in                         = implode( ',', $comments );
+			$meta[ $wpdb->commentmeta ] = array_merge( $meta[ $wpdb->commentmeta ], array_map( 'intval', $wpdb->get_col( "SELECT meta_id FROM {$wpdb->commentmeta} WHERE comment_id IN ({$in})" ) ) );
+		}
+		return $meta;
 	}
 }

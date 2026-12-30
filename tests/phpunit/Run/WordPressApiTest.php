@@ -22,17 +22,24 @@ class WordPressApiTest extends RunTestCase {
 	private array $seen = array();
 
 	/**
-	 * DELETEs on posts or comments issued from src/Run.
+	 * DELETEs on posts or comments issued from src/Run, or on meta not through delete_metadata_by_mid().
 	 *
 	 * @var string[]
 	 */
 	private array $bad = array();
 
 	/**
+	 * DELETEs seen with the Cleaner on the stack, so the watch cannot pass by seeing nothing.
+	 *
+	 * @var int
+	 */
+	private int $cleaner_deletes = 0;
+
+	/**
 	 * Record the core hooks and watch the queries.
 	 */
 	private function watch(): void {
-		foreach ( array( 'before_delete_post', 'deleted_post', 'delete_comment' ) as $name ) {
+		foreach ( array( 'before_delete_post', 'deleted_post', 'delete_comment', 'delete_post_meta', 'delete_comment_meta', 'delete_term_meta' ) as $name ) {
 			add_action(
 				$name,
 				function () use ( $name ) {
@@ -44,7 +51,13 @@ class WordPressApiTest extends RunTestCase {
 			'query',
 			function ( $sql ) {
 				$trace = implode( ' ', wp_debug_backtrace_summary( null, 0, false ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
-				if ( preg_match( '/^\s*DELETE\s+FROM\s+\S*(posts|comments)\b/i', $sql ) && false !== strpos( $trace, 'Run/Cleaner' ) ) {
+				// Frames are class names (Run\Cleaner::delete), not paths. A DELETE under the Cleaner must come from WordPress's own function.
+				$by_cleaner = false !== strpos( $trace, 'Run\\Cleaner::' );
+				$by_core    = preg_match( '/\b(wp_delete_post|wp_delete_comment|delete_metadata_by_mid)\b/', $trace );
+				if ( $by_cleaner && preg_match( '/^\s*DELETE\b/i', $sql ) ) {
+					++$this->cleaner_deletes;
+				}
+				if ( $by_cleaner && ! $by_core && preg_match( '/^\s*DELETE\s+FROM\s+\S*(posts|comments|postmeta|commentmeta|termmeta)\b/i', $sql ) ) {
 					$this->bad[] = $sql;
 				}
 				return $sql;
@@ -93,6 +106,25 @@ class WordPressApiTest extends RunTestCase {
 		$this->assertContains( 'before_delete_post', $this->seen );
 		$this->assertContains( 'deleted_post', $this->seen );
 		$this->assertContains( 'delete_comment', $this->seen );
+		$this->assertGreaterThan( 0, $this->cleaner_deletes );
+		$this->assertSame( array(), $this->bad );
+	}
+
+	public function test_orphaned_meta_goes_through_delete_metadata_by_mid() {
+		$ids = array(
+			'post'    => $this->orphan( 'post' ),
+			'comment' => $this->orphan( 'comment' ),
+			'term'    => $this->orphan( 'term' ),
+		);
+		$this->watch();
+
+		$this->run_kind( 'orphaned_meta' );
+
+		foreach ( $ids as $type => $meta_id ) {
+			$this->assertFalse( $this->meta_exists( $type, $meta_id ) );
+			$this->assertContains( "delete_{$type}_meta", $this->seen );
+		}
+		$this->assertGreaterThanOrEqual( 3, $this->cleaner_deletes );
 		$this->assertSame( array(), $this->bad );
 	}
 }

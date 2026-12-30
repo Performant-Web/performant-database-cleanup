@@ -1,6 +1,6 @@
 <?php
 /**
- * P1 / Must never 1: a run touches only the six kinds (SPEC §6, §11, §12).
+ * P1 / Must never 1: a run touches only the seven kinds (SPEC §6, §11, §12).
  *
  * @package Performant\DatabaseCleanup
  */
@@ -25,7 +25,7 @@ class ListIsClosedTest extends WP_UnitTestCase {
 		parent::tear_down();
 	}
 
-	public function test_a_run_changes_nothing_outside_the_six_kinds() {
+	public function test_a_run_changes_nothing_outside_the_seven_kinds() {
 		global $wpdb;
 
 		$this->build_fixture();
@@ -50,6 +50,12 @@ class ListIsClosedTest extends WP_UnitTestCase {
 		$this->assertSame( $comments_before - $counts['spam_comments'] - $counts['trashed_comments'], (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->comments}" ) );
 		// Each expired transient is a timeout row and a value row.
 		$this->assertSame( $options_before - 2 * $counts['expired_transients'], (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->options}" ) );
+
+		$this->assertSame( 6, $counts['orphaned_meta'] );
+		foreach ( array( 'postmeta', 'commentmeta', 'termmeta' ) as $name ) {
+			$this->assertSame( 0, (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->$name} WHERE meta_key IN ( 'orphan', 'otherplugin_orphan' )" ), "{$name} orphans remain." );
+			$this->assertSame( 1, (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->$name} WHERE meta_key = 'otherplugin_keep' AND meta_value = 'zero'" ), "{$name} object-id-0 row gone." );
+		}
 
 		$this->assertSame( 'live', get_transient( 'otherplugin_cache' ) );
 		$this->assertSame( 'value-only', get_option( '_transient_otherplugin_noexpiry' ) );

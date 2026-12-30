@@ -64,6 +64,37 @@ abstract class RunTestCase extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Insert an orphaned meta row (its parent id does not exist) directly, as a plugin's leftovers would be.
+	 *
+	 * @param string $type `post`, `comment` or `term`.
+	 * @param string $key  Meta key.
+	 * @return int The meta_id.
+	 */
+	protected function orphan( string $type, string $key = 'orphan' ): int {
+		global $wpdb;
+
+		$wpdb->insert( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- A row WordPress's API cannot make: its parent is missing.
+			_get_meta_table( $type ),
+			array(
+				$type . '_id' => 990000,
+				'meta_key'    => $key, // phpcs:ignore WordPress.DB.SlowDBQuery
+				'meta_value'  => 'v', // phpcs:ignore WordPress.DB.SlowDBQuery
+			)
+		);
+		return (int) $wpdb->insert_id;
+	}
+
+	/**
+	 * Whether a meta row is still in its table.
+	 *
+	 * @param string $type    `post`, `comment` or `term`.
+	 * @param int    $meta_id The meta_id.
+	 */
+	protected function meta_exists( string $type, int $meta_id ): bool {
+		return false !== get_metadata_by_mid( $type, $meta_id );
+	}
+
+	/**
 	 * Count a kind, then start a run from the ticket.
 	 *
 	 * @param string $key Kind key.
