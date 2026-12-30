@@ -14,13 +14,13 @@ See what is bloating your database, then clean old revisions, drafts, trash and 
 
 Performant Database Cleanup adds a screen under Tools → Database Cleanup. It shows your database tables with their sizes, and what WordPress loads on every page (autoload) with the 20 largest options. Looking at the screen changes nothing. Saving the two revision settings or the "Keep data" tick box changes only this plugin's own settings.
 
-You can count old revisions, auto-drafts, trashed posts, expired transients, spam comments and trashed comments before anything is cleaned. A count shows the number, the size of the text in those rows and a few examples, and deletes nothing. Orphaned post, comment and term meta can be counted too; this version only counts them.
+You can count old revisions, auto-drafts, trashed posts, expired transients, spam comments and trashed comments before anything is cleaned. A count shows the number, the size of the text in those rows and a few examples, and deletes nothing. Orphaned post, comment and term meta can be counted too, and deleted after a count like the other kinds.
 
 After a count you can delete that number of items. The clean-up runs in batches with a progress bar and a Cancel button, and a Log section lists what was removed (counts only).
 
 On a multisite network, super administrators get Network Admin → Settings → Database Cleanup. It lists every site with its table size, last counts and state, 20 a page. Count and Delete work per site, and "Count all sites" and "Delete all counted" handle one site at a time, each from its own count made in the last 15 minutes. Each site's own log records its runs. Nothing on the network screen runs on its own.
 
-Only six kinds of WordPress's own clutter are ever deleted: revisions older than 30 days (the newest 5 of each post are kept), auto-drafts older than 7 days, posts and comments in the trash for longer than WordPress's trash window, expired transients, and spam comments. Another plugin's tables and options are shown on the screen and are never changed, with one exception: expired transients, which WordPress itself treats as expired and removes, are cleaned like any other kind. Nothing runs on a schedule, so every clean-up starts when you click a button. No backup is made, so make one before you clean. WooCommerce orders are never cleaned. OPTIMIZE TABLE is not run, because it locks tables and frees little on InnoDB.
+Only seven kinds of WordPress's own clutter are ever deleted: revisions older than 30 days (the newest 5 of each post are kept), auto-drafts older than 7 days, posts and comments in the trash for longer than WordPress's trash window, expired transients, spam comments, and post, comment and term meta whose post, comment or term no longer exists (rows with id 0 are never touched). Another plugin's tables and options are shown on the screen and are never changed, with one exception: expired transients, which WordPress itself treats as expired and removes, are cleaned like any other kind. Nothing runs on a schedule, so every clean-up starts when you click a button. No backup is made, so make one before you clean. WooCommerce orders are never cleaned. OPTIMIZE TABLE is not run, because it locks tables and frees little on InnoDB.
 
 == Frequently Asked Questions ==
 
@@ -84,9 +84,9 @@ The network menu is added only on a network of more than one site. On a network 
 
 "Skipped" means the site was not started: it had no count in the last 15 minutes, or a clean-up was already running there. The reason is shown beside the site. "Not run (cancelled)" means you pressed Cancel before the queue reached that site, so nothing was deleted there.
 
-= Why are orphaned meta rows only counted? =
+= What counts as orphaned meta? =
 
-Orphaned post, comment and term meta is counted and shown, but it is never deleted in this version. Each of the three counts stops at 10,000 rows and then shows "10,000 or more".
+Orphaned meta is a row in the post, comment or term meta table whose object id is not 0 and whose post, comment or term no longer exists. Rows with object id 0 are never touched. The report on the screen stops counting at 10,000 rows per table and then shows "10,000 or more". The clean-up count stops at 100,000 rows, and a run deletes at most the number shown.
 
 == Privacy ==
 
@@ -98,13 +98,15 @@ This plugin does not connect to any external service. It sends nothing off your 
 
 == Changelog ==
 
+= Unreleased =
+* Deletes orphaned post, comment and term meta as a seventh kind, after a count.
+
 = 0.1.0 =
 * First release. Shows which tables are the largest and what WordPress loads on every page, and cleans six kinds of WordPress's own clutter after a count: old revisions (the newest 5 of each post are kept), auto-drafts older than 7 days, posts and comments in the trash longer than WordPress's trash window, expired transients and spam comments.
 * Every clean-up starts with a Count, which deletes nothing and shows the number, the size and a few examples. A Delete then removes that number, in batches of up to 500 rows, with a progress bar, a Cancel button and a result for each run.
 * A Log section lists what was removed, as counts only: no titles, no content and no user names.
 * A status header at the top of the screen: green when nothing needs attention, amber when the autoload total is above WordPress's Site Health limit or table sizes cannot be read, and red when the last clean-up of a kind failed. Each line gives the cause and a fix, and some lines also link to a Learn more page.
 * Autoload report: the total WordPress loads on every request and its 20 largest options, each with a guess at the plugin that wrote it.
-* Orphaned post, comment and term meta is counted and shown, never deleted.
 * Before the first clean-up on a site you tick "I have a backup". The plugin makes no backup.
 * A "When you delete this plugin" tick box keeps the settings and log if you want them. Deleting the plugin otherwise removes everything it stored. Deactivating stops a running clean-up and keeps everything.
 * A Copy diagnostics block, on the screen and in Site Health → Info, with versions, settings, counts and recent log lines. It holds no content of your site and nothing is sent anywhere.

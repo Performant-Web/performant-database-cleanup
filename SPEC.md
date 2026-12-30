@@ -85,7 +85,7 @@ How these were chosen: people type "database cleaner", "optimize database" and "
 
 On top of STANDARDS §1. Checked against §4: the other cleaners delete more kinds of data; these rules are stricter on purpose, because their one-star reviews are about what they deleted. None limits the core job, which is clearing WordPress's own clutter.
 
-1. **Delete anything that is not on the list in F3.** Six kinds of WordPress object in v0.1 and v0.2, each defined in F3; seven from v0.3, when orphaned meta is added (§7b). No other row, option, table or file is deleted, by any setting, filter or request.
+1. **Delete anything that is not on the list in F3.** Seven kinds of WordPress object, each defined in F3 and §7b. No other row, option, table or file is deleted, by any setting, filter or request.
 2. **Touch another plugin's tables or options** (STANDARDS N9). They may be listed in the report; no query of ours writes to them. Expired transients are the one case that reaches into the options table: they are expired by WordPress's own definition and WordPress deletes them itself.
 3. **Delete without a count shown first.** A run starts only from a count made in the last 15 minutes by the same user, and deletes at most that count (F4).
 4. **Run unasked.** No scheduled or automatic clean-up (decision on issue #131). Nothing runs until an administrator presses the button.
@@ -103,13 +103,13 @@ What v0.1 does, all of it free.
 | Report: size of every table of this site, the biggest 20, and which are WordPress's own and which belong to something else | yes (F1) |
 | Report: autoload total, its 20 largest options, with a guess at the owner | yes (F2) |
 | Report: counts per clean-up kind, and a capped count of orphaned meta rows, shown only | yes (F2) |
-| Count (dry run) for each of six kinds, with a few examples | yes (F3) |
+| Count (dry run) for each of seven kinds, with a few examples | yes (F3) |
 | Delete in batches after a count, with progress, cancel and a result | yes (F4) |
 | A log of what was removed (counts per kind) | yes (F5) |
 | Copy diagnostics | yes (F6) |
 
 **Not doing (v0.1), and why:**
-- **Orphaned meta, term relationships and other "orphans":** counted only in v0.1. Decision on issue #131: deleting orphaned post, comment and term meta comes in v0.3 (§7b). Term relationships and other orphans are not planned.
+- **Orphaned meta, term relationships and other "orphans":** counted only in v0.1. Decision on issue #131: deleting orphaned post, comment and term meta ships in v0.3 as the seventh kind (§7b). Term relationships and other orphans are not planned.
 - **Another plugin's data** (unknown options, other tables, sessions, order drafts): shown, never deleted (Must never 1, 2).
 - **`OPTIMIZE TABLE`:** locks tables and frees little on InnoDB.
 - **Turning autoload off, with an undo list:** not doing (decision on issue #131). It can break another plugin (Must never 2 and 6), and WordPress 6.6 and later already stops autoloading large options by itself.
@@ -126,7 +126,7 @@ What v0.1 does, all of it free.
 | Capability | In v0.2 |
 | --- | --- |
 | Network admin screen: one row per site with its table size, last counts and job state, read-only | yes (F7) |
-| Count and delete for the six F3 kinds on one chosen site from the network screen, and "Count all sites" and "Delete all counted" one site at a time | yes (F8) |
+| Count and delete for the F3 kinds on one chosen site from the network screen, and "Count all sites" and "Delete all counted" one site at a time | yes (F8) |
 
 **Not in v0.2:** the four items decided on issue #131: orphaned meta deletion (v0.3, §7b), and autoload switch, scheduled clean-ups and WooCommerce clean-up (not doing, §7). Must never 1, 4 and 6 still hold in full in v0.2.
 
@@ -138,7 +138,7 @@ What v0.1 does, all of it free.
 | --- | --- |
 | Delete orphaned meta as a **seventh kind**: only `postmeta`, `commentmeta` and `termmeta` rows whose object id is not 0 and has no row in `posts`, `comments` or `terms` | yes (F9) |
 
-**F9 Delete orphaned meta.** It follows F3 to F5 unchanged: a count first (capped, as F2 shows it today), then a run from that count by the same user within 15 minutes, with the backup reminder and the log. Rows are deleted with `delete_metadata_by_mid()` in batches of 500 or fewer. Rows with object id 0 are never touched. Must never 1 reads "seven kinds" once F9 ships. Tests are written with the build issues (SPEC §12 is extended then).
+**F9 Delete orphaned meta.** It follows F3 to F5 unchanged: a count first (capped, as F2 shows it today), then a run from that count by the same user within 15 minutes, with the backup reminder and the log. Rows are deleted with `delete_metadata_by_mid()` in batches of 500 or fewer. Rows with object id 0 are never touched. Must never 1 reads "seven kinds". Its tests are in the v0.3 table of §12.
 
 ## 8. User flows and acceptance criteria
 
@@ -151,10 +151,10 @@ What v0.1 does, all of it free.
    - [ ] Given options with autoload on, when the screen opens, then it shows the total autoload size and the 20 largest options by size, each with a name, size and "Likely: <plugin>" when the name starts with an installed plugin's slug, labelled as a guess, else "Unknown".
    - [ ] Given a total over 800 KB, then the status header is amber with the cause and a "Learn more" link; below that it is green. (The threshold is the developer's to confirm against WordPress's own Site Health autoload test, §15 item 2.)
    - [ ] Given any option, then no control changes its autoload.
-   - [ ] Given the six kinds in F3, when the screen opens, then each shows a count from the last count run or "not counted yet", never a fresh count on page load.
+   - [ ] Given the seven kinds in F3, when the screen opens, then each shows a count from the last count run or "not counted yet", never a fresh count on page load.
    - [ ] Given orphaned `postmeta`, `commentmeta` and `termmeta` rows, when "Count" is pressed, then each is shown with a count capped at 10,000 ("10,000 or more"), with no delete button.
-3. **F3 Count one kind (the dry run).** Each kind has a "Count" button. The six kinds, and nothing else:
-   (a) revisions older than N days (default 30), keeping the newest M per post (default 5); (b) auto-drafts older than 7 days; (c) posts in the trash for longer than WordPress's trash window (`EMPTY_TRASH_DAYS`, default 30); (d) expired transients (and their timeout rows); (e) spam comments; (f) comments in the trash for longer than the same window.
+3. **F3 Count one kind (the dry run).** Each kind has a "Count" button. The seven kinds, and nothing else:
+   (a) revisions older than N days (default 30), keeping the newest M per post (default 5); (b) auto-drafts older than 7 days; (c) posts in the trash for longer than WordPress's trash window (`EMPTY_TRASH_DAYS`, default 30); (d) expired transients (and their timeout rows); (e) spam comments; (f) comments in the trash for longer than the same window; (g) orphaned meta, as defined in §7b.
    - [ ] Given 120 revisions of one post, N = 30 days all older, M = 5, when counting, then 115 are counted.
    - [ ] Given an auto-draft 6 days old and one 8 days old, then 1 is counted.
    - [ ] Given a post trashed 10 days ago with `EMPTY_TRASH_DAYS` 30, then it is not counted; at 31 days it is.
@@ -176,7 +176,7 @@ What v0.1 does, all of it free.
    - [ ] Given the log, then it holds counts only: no titles, no content, no user names (§13).
    - [ ] Given more than 500 lines or lines older than 180 days, then the oldest are removed.
 6. **F6 Copy diagnostics.** One button on the screen and a block in Site Health → Info (CORE C8).
-   - [ ] Given the button, then the block holds versions, the plugin's two settings, the six counts, the autoload total and the last 20 log lines, with no option values and no titles.
+   - [ ] Given the button, then the block holds versions, the plugin's two settings, the seven counts, the autoload total and the last 20 log lines, with no option values and no titles.
 
 7. **F7 (v0.2) See the network.** On a multisite network only: Network Admin → Settings → Database Cleanup, for super administrators. Nothing is changed by looking at it.
    - [ ] Given a network of 30 sites, when the screen opens, then it lists 20 sites a page, each with the site's table size in MB (from one `information_schema` query for the network's tables, grouped by site prefix), the last counts per kind as stored by that site's own screen (or "not counted yet"), and the state of that site's job (idle, running, failed).
@@ -336,6 +336,19 @@ v0.2 stores no new data: counts, tickets, jobs and logs stay in each site's own 
 | F8, Must never 4 | PHPUnit `NoScheduleTest` (extended) | The network queue schedules nothing except the steps of a job started from a button |
 | F7, F8 | Playwright `network.spec` | The network screen lists sites, counts one and deletes it after the count |
 | §10 | PHPUnit `NetworkBudgetTest` | The opening query count holds on 30 sites |
+
+**v0.3 tests** (orphaned meta, the seventh kind, §7b):
+
+| Pain # / flow # | Test (type, file) | Passes when |
+| --- | --- | --- |
+| F3 (g), F9 | PHPUnit `OrphanedMetaTest` (`tests/phpunit/Kinds/`) | Only `postmeta`, `commentmeta` and `termmeta` rows with a non-zero object id and no parent row are counted; object id 0 is never counted; the count is one query with the cap inside it |
+| Must never 1, F9 | PHPUnit `ListIsClosedTest` (extended) | After a run of all seven kinds, every row outside the list is unchanged and the orphaned meta is gone; object id 0 rows survive |
+| Must never 2, F9 | PHPUnit `OtherPluginsUntouchedTest` (extended) | No write query touches a table outside WordPress's list; orphaned meta is removed from `postmeta`, `commentmeta` and `termmeta` only |
+| F4, F9 | PHPUnit `CountVersusDeleteTest` (extended) | The orphaned meta deleted equals the count shown and never more |
+| F9 | PHPUnit `WordPressApiTest` (extended) | Orphaned meta is deleted through `delete_metadata_by_mid()`, so its hooks fire |
+| F8, F9, Must never 1 | PHPUnit (multisite) `NetworkIsolationTest` (extended) | An orphaned meta run on site A changes no row or table of site B or of the network tables |
+| Must never 5, F9 | PHPUnit `LargeData` cases (`LargeCountTest`, `LargeRunTest`) on the large fixture | The orphaned meta count stops at its cap; no delete batch is over 500 rows or 20 s |
+| F9 | Playwright `delete.spec` (orphaned meta case) | The row is counted, the run deletes the counted rows, the log line is written, and a row with object id 0 survives |
 
 Edge cases to test: no revisions at all; a post with exactly M revisions; a revision whose parent is in the trash; an auto-draft that is the only content a user has; a persistent object cache; an options table of 500,000 rows (autoload query shape); a database user without access to `information_schema` (the report says so and still shows counts); multisite subsite; a run that matches more rows than the ticket; two administrators pressing the buttons at once; a theme or plugin that hooks `before_delete_post` and fails.
 

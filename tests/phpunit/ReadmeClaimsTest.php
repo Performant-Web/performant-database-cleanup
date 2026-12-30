@@ -74,6 +74,20 @@ class ReadmeClaimsTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * Issue #141: the readme says orphaned meta is deleted as the seventh kind, not only counted.
+	 */
+	public function test_the_readme_names_seven_deleted_kinds_and_no_longer_says_orphaned_meta_is_only_counted() {
+		$readme = $this->readme();
+
+		$this->assertCount( 7, Ticket::KEYS );
+		$this->assertStringContainsString( 'Only seven kinds of WordPress\'s own clutter are ever deleted', $readme );
+		$this->assertStringContainsString( 'post, comment and term meta whose post, comment or term no longer exists (rows with id 0 are never touched)', $readme );
+		$this->assertStringNotContainsString( 'Only six kinds', $readme );
+		$this->assertStringNotContainsString( 'only counts them', $readme );
+		$this->assertStringNotContainsString( 'only counted', $readme );
+	}
+
 	public function test_the_readme_defaults_are_the_codes() {
 		$readme = $this->readme();
 
