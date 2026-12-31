@@ -102,7 +102,7 @@ What v0.1 does, all of it free.
 | --- | --- |
 | Report: size of every table of this site, the biggest 20, and which are WordPress's own and which belong to something else | yes (F1) |
 | Report: autoload total, its 20 largest options, with a guess at the owner | yes (F2) |
-| Report: counts per clean-up kind, and a capped count of orphaned meta rows, shown only | yes (F2) |
+| Report: counts per clean-up kind, and a capped count of orphaned meta rows, in the report (deleted as kind (g), F9) | yes (F2) |
 | Count (dry run) for each of seven kinds, with a few examples | yes (F3) |
 | Delete in batches after a count, with progress, cancel and a result | yes (F4) |
 | A log of what was removed (counts per kind) | yes (F5) |
@@ -152,7 +152,8 @@ What v0.1 does, all of it free.
    - [ ] Given a total over 800 KB, then the status header is amber with the cause and a "Learn more" link; below that it is green. (The threshold is the developer's to confirm against WordPress's own Site Health autoload test, §15 item 2.)
    - [ ] Given any option, then no control changes its autoload.
    - [ ] Given the seven kinds in F3, when the screen opens, then each shows a count from the last count run or "not counted yet", never a fresh count on page load.
-   - [ ] Given orphaned `postmeta`, `commentmeta` and `termmeta` rows, when "Count" is pressed, then each is shown with a count capped at 10,000 ("10,000 or more"), with no delete button.
+   - [ ] Given orphaned `postmeta`, `commentmeta` and `termmeta` rows, then the F2 report shows each table's count capped at 10,000 ("10,000 or more"), and the report itself has no delete control.
+   - [ ] Counting and deleting them as kind (g) follows F3 to F5 and F9, with the clean-up cap of 100,000.
 3. **F3 Count one kind (the dry run).** Each kind has a "Count" button. The seven kinds, and nothing else:
    (a) revisions older than N days (default 30), keeping the newest M per post (default 5); (b) auto-drafts older than 7 days; (c) posts in the trash for longer than WordPress's trash window (`EMPTY_TRASH_DAYS`, default 30); (d) expired transients (and their timeout rows); (e) spam comments; (f) comments in the trash for longer than the same window; (g) orphaned meta, as defined in §7b.
    - [ ] Given 120 revisions of one post, N = 30 days all older, M = 5, when counting, then 115 are counted.
