@@ -4,6 +4,14 @@ import { clearDebugLog, testsCli, ourLogLines, readDebugLog } from './utils/debu
 test.describe( 'Delete', () => {
 	test.beforeEach( () => clearDebugLog() );
 
+	// The orphaned meta fixture leaves a post_id 0 row on purpose (the plugin must not delete it). Remove it here, so
+	// the lifecycle spec's leftover scan after uninstall (QUALITY §3.1) does not find our prefix in postmeta.
+	test.afterAll( () => {
+		testsCli(
+			'wp db query "DELETE FROM $(wp config get table_prefix)postmeta WHERE post_id = 0 AND meta_key = \'perfdbc_zero\'"'
+		);
+	} );
+
 	test( 'count, delete, result and log line for old auto-drafts', async ( { admin, page } ) => {
 		testsCli( 'wp option delete perfdbc_settings' );
 		testsCli( 'wp eval-file wp-content/plugins/performant-database-cleanup/tests/e2e/fixtures/old-auto-drafts.php' );
