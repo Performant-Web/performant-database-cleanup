@@ -119,6 +119,12 @@ class LargeCountTest extends WP_UnitTestCase {
 		$selects = $this->selects( $counted['queries'], 'UNION ALL' );
 		$this->assertCount( 1, $selects );
 		$this->assertMatchesRegularExpression( '/\bLIMIT\s+100000\b/i', $selects[0] );
+
+		// The UNION ALL marker alone could match by chance; the one query must read all three meta tables.
+		global $wpdb;
+		foreach ( array( $wpdb->postmeta, $wpdb->commentmeta, $wpdb->termmeta ) as $table ) {
+			$this->assertStringContainsString( $table, $selects[0] );
+		}
 	}
 
 	public function test_the_ticket_of_a_capped_count_says_capped() {
