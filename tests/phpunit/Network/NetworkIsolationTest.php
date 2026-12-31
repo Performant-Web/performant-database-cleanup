@@ -187,6 +187,27 @@ class NetworkIsolationTest extends RunTestCase {
 	}
 
 	/**
+	 * Self-check for the isolation assertions: running orphaned meta on B must change B's row snapshot.
+	 * If it did not, the "B is unchanged" check above could not see a deletion.
+	 */
+	public function test_running_orphaned_meta_on_b_changes_b(): void {
+		$sites  = new Sites();
+		$b_rows = $this->rows( $this->site_b );
+		$sites->count( $this->site_b, 'orphaned_meta', $this->super );
+		$this->assertTrue( $sites->start( $this->site_b, 'orphaned_meta', $this->super ) );
+		$steps = 0;
+		while ( $steps++ < 50 && true === $sites->step( $this->site_b, 'orphaned_meta', microtime( true ) + 20 ) ) {
+			continue;
+		}
+		switch_to_blog( $this->site_b );
+		$left = $this->orphaned_meta_left();
+		restore_current_blog();
+
+		$this->assertSame( 0, $left, 'Orphaned meta left on site B after running it on B.' );
+		$this->assertNotSame( $b_rows, $this->rows( $this->site_b ), 'The row snapshot did not see the deletion on B.' );
+	}
+
+	/**
 	 * The newest log entry of a kind and type on a site.
 	 *
 	 * @param int    $site Site id.
