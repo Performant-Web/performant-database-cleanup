@@ -88,6 +88,20 @@ class ReadmeClaimsTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'only counted', $readme );
 	}
 
+	/**
+	 * Issue #142: 0.1.0 ships the seventh kind, so its changelog entry says so and there is no Unreleased heading.
+	 */
+	public function test_the_0_1_0_changelog_names_seven_kinds_and_orphaned_meta() {
+		$readme = $this->readme();
+		$start  = strpos( $readme, '= 0.1.0 =' );
+		$entry  = substr( $readme, $start, strlen( $readme ) - $start );
+
+		$this->assertStringNotContainsString( '= Unreleased =', $readme );
+		$this->assertStringNotContainsString( 'six kinds', $readme );
+		$this->assertStringContainsString( 'cleans seven kinds', $entry );
+		$this->assertStringContainsString( 'orphaned', $entry );
+	}
+
 	public function test_the_readme_defaults_are_the_codes() {
 		$readme = $this->readme();
 

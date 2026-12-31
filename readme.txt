@@ -98,11 +98,8 @@ This plugin does not connect to any external service. It sends nothing off your 
 
 == Changelog ==
 
-= Unreleased =
-* Deletes orphaned post, comment and term meta as a seventh kind, after a count.
-
 = 0.1.0 =
-* First release. Shows which tables are the largest and what WordPress loads on every page, and cleans six kinds of WordPress's own clutter after a count: old revisions (the newest 5 of each post are kept), auto-drafts older than 7 days, posts and comments in the trash longer than WordPress's trash window, expired transients and spam comments.
+* First release. Shows which tables are the largest and what WordPress loads on every page, and cleans seven kinds of WordPress's own clutter after a count: old revisions (the newest 5 of each post are kept), auto-drafts older than 7 days, posts and comments in the trash longer than WordPress's trash window, expired transients, spam comments, and orphaned post, comment and term meta (rows whose post, comment or term no longer exists; rows with id 0 are never touched).
 * Every clean-up starts with a Count, which deletes nothing and shows the number, the size and a few examples. A Delete then removes that number, in batches of up to 500 rows, with a progress bar, a Cancel button and a result for each run.
 * A Log section lists what was removed, as counts only: no titles, no content and no user names.
 * A status header at the top of the screen: green when nothing needs attention, amber when the autoload total is above WordPress's Site Health limit or table sizes cannot be read, and red when the last clean-up of a kind failed. Each line gives the cause and a fix, and some lines also link to a Learn more page.
