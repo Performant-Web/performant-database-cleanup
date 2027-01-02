@@ -3,6 +3,23 @@ import { clearDebugLog, testsCli, ourLogLines, readDebugLog } from './utils/debu
 
 const FIXTURE = 'wp-content/plugins/performant-database-cleanup/tests/e2e/fixtures/old-revisions.php';
 
+interface LogEntry {
+	type: string;
+	data: { kind?: string; removed?: number; result?: string };
+}
+
+// The newest entries of one site's event log (F5), read through WP-CLI so the check reads the data, not a page.
+function eventLog( siteArgs: string ): LogEntry[] {
+	const json = testsCli(
+		`wp ${ siteArgs } eval 'echo wp_json_encode( Performant\\DatabaseCleanup\\Core\\Events::recent( 500 ) );'`
+	);
+	return JSON.parse( json );
+}
+
+function revisionRuns( entries: LogEntry[] ): LogEntry[] {
+	return entries.filter( ( e ) => e.type === 'run' && e.data.kind === 'revisions' && e.data.removed === 10 );
+}
+
 test.describe( 'Network screen', () => {
 	// The lab sets MULTISITE=on for bin/dev; the check tool does not pass it into Playwright, so ask the site.
 	test.skip(
@@ -16,6 +33,7 @@ test.describe( 'Network screen', () => {
 		const url = testsCli( 'wp site list --field=url | grep perfdbc-net' ).trim();
 		testsCli( `wp --url=${ url } option delete perfdbc_settings || true` );
 		testsCli( `wp --url=${ url } eval-file ${ FIXTURE }` );
+		const mainBefore = revisionRuns( eventLog( '' ) ).length;
 
 		await admin.visitAdminPage( 'network/settings.php?page=performant-database-cleanup-network' );
 		const host = new URL( url ).host + new URL( url ).pathname;
@@ -27,9 +45,13 @@ test.describe( 'Network screen', () => {
 		await page.getByLabel( 'I have a backup' ).check();
 		await page.getByRole( 'button', { name: new RegExp( `^Delete 10: Old revisions · ${ host }` ) } ).click();
 		await expect( page.locator( '#perfdbc-network-result' ) ).toContainText( 'done, 10 removed', { timeout: 90_000 } );
+		await page.screenshot( { path: test.info().outputPath( 'network-after-delete.png' ) } );
 
-		await page.goto( `${ url }wp-admin/tools.php?page=performant-database-cleanup` );
-		await expect( page.locator( '#perfdbc-log tbody tr' ).first() ).toContainText( 'Done' );
+		// F5: the subsite's own log holds the finished run; the main site's log gained none.
+		const siteRuns = revisionRuns( eventLog( `--url=${ url }` ) );
+		expect( siteRuns.length ).toBeGreaterThan( 0 );
+		expect( siteRuns[ 0 ].data ).toMatchObject( { kind: 'revisions', removed: 10, result: 'done' } );
+		expect( revisionRuns( eventLog( '' ) ).length ).toBe( mainBefore );
 		expect( ourLogLines( readDebugLog() ) ).toEqual( [] );
 	} );
 } );
