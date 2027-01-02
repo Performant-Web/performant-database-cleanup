@@ -31,8 +31,7 @@ class FrontendBudgetTest extends WP_UnitTestCase {
 
 	public function test_boot_runs_no_query() {
 		global $wpdb;
-		$booted = new \ReflectionProperty( Plugin::class, 'booted' );
-		$booted->setAccessible( true );
+		$booted = perfdbc_accessible( new \ReflectionProperty( Plugin::class, 'booted' ) );
 		$booted->setValue( null, false );
 
 		// A front-end request: not the admin, not REST. The hooks are re-added under the same keys, so WordPress keeps one copy.
@@ -48,8 +47,7 @@ class FrontendBudgetTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
-		$booted = new \ReflectionProperty( Plugin::class, 'booted' );
-		$booted->setAccessible( true );
+		$booted = perfdbc_accessible( new \ReflectionProperty( Plugin::class, 'booted' ) );
 		$booted->setValue( null, true );
 		parent::tear_down();
 	}
