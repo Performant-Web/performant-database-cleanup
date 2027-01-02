@@ -19,9 +19,23 @@ class ListIsClosedTest extends WP_UnitTestCase {
 
 	use OtherPluginData;
 
+	/**
+	 * Sites made with real tables, which commit and so are deleted here.
+	 *
+	 * @var int[]
+	 */
+	private array $real_blogs = array();
+
 	public function tear_down() {
+		global $wpdb;
 		$this->remove_simulated_woocommerce();
 		$this->unregister_other_plugin_types();
+		foreach ( $this->real_blogs as $blog_id ) {
+			switch_to_blog( $blog_id );
+			$wpdb->query( "DROP TABLE IF EXISTS `{$wpdb->prefix}otherplugin_data`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Fixture table.
+			restore_current_blog();
+			wpmu_delete_blog( $blog_id, true );
+		}
 		parent::tear_down();
 	}
 
@@ -66,9 +80,14 @@ class ListIsClosedTest extends WP_UnitTestCase {
 			$this->markTestSkipped( 'Multisite only.' );
 		}
 		global $wpdb;
+		// The harness turns CREATE TABLE into CREATE TEMPORARY TABLE, and MySQL cannot read a temporary table twice in
+		// one query (ExpiredTransients self-joins options): the site's tables must be real. tear_down() deletes them.
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 
-		$main_before = $this->main_site_rows();
-		$blog_id     = self::factory()->blog->create();
+		$main_before        = $this->main_site_rows();
+		$blog_id            = self::factory()->blog->create();
+		$this->real_blogs[] = $blog_id;
 		switch_to_blog( $blog_id );
 		try {
 			$this->build_fixture();
