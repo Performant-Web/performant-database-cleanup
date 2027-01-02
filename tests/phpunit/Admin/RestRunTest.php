@@ -161,8 +161,7 @@ class RestRunTest extends RunTestCase {
 		$post_meta = $this->orphan( 'post' );
 		$id        = str_replace( array( '{user}', '{post}' ), array( (string) $user_meta, (string) $post_meta ), $id );
 
-		$delete = new \ReflectionMethod( \Performant\DatabaseCleanup\Run\Cleaner::class, 'delete' );
-		$delete->setAccessible( true );
+		$delete  = perfdbc_accessible( new \ReflectionMethod( \Performant\DatabaseCleanup\Run\Cleaner::class, 'delete' ) );
 		$problem = $delete->invoke( null, Ticket::kind( 'orphaned_meta' ), $id );
 
 		$this->assertIsString( $problem );
